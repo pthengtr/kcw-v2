@@ -6,6 +6,7 @@ import {
   requireExpenseCashAdmin,
   requireExpenseCashViewer,
 } from "@/lib/expense/cash-request-api";
+import { expenseCashAutoSkipAccountingPatch } from "@/lib/expense/cash-request";
 
 const ActionSchema = z.object({
   action: z.enum(["approve", "needs_info", "reject", "cancel", "refresh"]),
@@ -147,6 +148,27 @@ export async function POST(req: Request, ctx: Ctx) {
         { status: res.status }
       );
     }
+
+    // Rejected / cancelled → ไม่ลงค่าใช้จ่าย automatically.
+    if (action === "reject" || action === "cancel") {
+      const { data: updated, error: skipError } = await auth.admin
+        .from("expense_cash_request")
+        .update(
+          expenseCashAutoSkipAccountingPatch({
+            userId: auth.userId,
+            userEmail: auth.userEmail,
+          })
+        )
+        .eq("id", id)
+        .select("*")
+        .maybeSingle();
+      if (skipError) {
+        console.error("expense cash auto-skip accounting", skipError);
+      } else if (updated) {
+        return NextResponse.json({ ...json, request: updated });
+      }
+    }
+
     return NextResponse.json(json);
   } catch (err) {
     console.error("expense cash action", err);

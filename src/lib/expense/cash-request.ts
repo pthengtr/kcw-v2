@@ -79,6 +79,36 @@ export function normalizeExpenseCashAccountingStatus(
   return "pending";
 }
 
+/** Rejected / cancelled withdrawals are never booked as expenses. */
+export function expenseCashStatusForcesAccountingSkip(
+  status: ExpenseCashStatus | string
+): boolean {
+  return status === "rejected" || status === "cancelled";
+}
+
+/** DB patch used when reject/cancel auto-marks accounting as skipped. */
+export function expenseCashAutoSkipAccountingPatch(actor: {
+  userId: string;
+  userEmail: string;
+  at?: string;
+}): {
+  accounting_status: "skipped";
+  accounting_skip_reason: null;
+  accounting_skip_note: null;
+  accounting_by: string;
+  accounting_by_name: string;
+  accounting_at: string;
+} {
+  return {
+    accounting_status: "skipped",
+    accounting_skip_reason: null,
+    accounting_skip_note: null,
+    accounting_by: actor.userId,
+    accounting_by_name: actor.userEmail,
+    accounting_at: actor.at ?? new Date().toISOString(),
+  };
+}
+
 export function normalizeExpenseCashAccountingSkipReason(
   value: unknown
 ): ExpenseCashAccountingSkipReason | null {
@@ -174,9 +204,9 @@ export function normalizeExpenseCashRequest(
     qr_image_url: row.qr_image_url ?? null,
     branch: row.branch === "HQ" || row.branch === "SYP" ? row.branch : null,
     paid_at: row.paid_at ?? null,
-    accounting_status: normalizeExpenseCashAccountingStatus(
-      row.accounting_status
-    ),
+    accounting_status: expenseCashStatusForcesAccountingSkip(row.status)
+      ? "skipped"
+      : normalizeExpenseCashAccountingStatus(row.accounting_status),
     accounting_by: row.accounting_by ?? null,
     accounting_by_name: row.accounting_by_name ?? null,
     accounting_at: row.accounting_at ?? null,
