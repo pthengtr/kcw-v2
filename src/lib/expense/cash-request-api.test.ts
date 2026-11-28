@@ -36,6 +36,18 @@ describe("expense cash request access split", () => {
     expect(accounting).toContain("auth.admin");
   });
 
+  it("auto-skips accounting after reject or cancel", () => {
+    const byId = readSrc("app/api/expense/cash-requests/[id]/route.ts");
+    const lib = readSrc("lib/expense/cash-request.ts");
+
+    expect(lib).toContain("expenseCashStatusForcesAccountingSkip");
+    expect(lib).toContain("expenseCashAutoSkipAccountingPatch");
+    expect(byId).toContain("expenseCashAutoSkipAccountingPatch");
+    expect(byId).toMatch(
+      /action === "reject" \|\| action === "cancel"[\s\S]*expenseCashAutoSkipAccountingPatch/
+    );
+  });
+
   it("passes canManage and canUpdateAccounting into the client UI", () => {
     const page = readSrc(
       "app/(root)/(expense)/expense/cash-requests/page.tsx"
