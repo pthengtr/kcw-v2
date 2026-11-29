@@ -79,7 +79,7 @@ const REMARK_BY_REF_TYPE: Record<string, string> = {
   rvmas: "ใบสำคัญรับเงิน",
   rvi: "ใบสำคัญรับเงิน",
   pvmas: "ใบสำคัญจ่าย",
-  expense_pv: "ใบสำคัญจ่าย",
+  // expense_pv: resolved in formatReportRemark (PV → ใบสำคัญจ่าย, else ค่าใช้จ่ายบริษัท)
   tar_cntar_net: "รับชำระลูกหนี้",
   tar_cash_pool: "รับชำระลูกหนี้",
   pimas: "จ่ายเจ้าหนี้",
@@ -171,6 +171,11 @@ export type StatementLineRow = {
    * `สหกรณ์… จำกัด ค่าน้ำมัน`. Report time only.
    */
   matched_expense_label?: string | null;
+  /**
+   * Whether any linked expense_receipt has a stored `pv_number`.
+   * Report time only — drives ประเภท `ใบสำคัญจ่าย` vs `ค่าใช้จ่ายบริษัท`.
+   */
+  matched_expense_has_pv?: boolean | null;
 };
 
 export type EnrichedRow = Record<ReportColumn, string | number | Date | null> & {
@@ -838,6 +843,16 @@ export function shortenMatchReason(reason: string | null | undefined): string {
   return text.trim();
 }
 
+/** ประเภท label for expense_pv: PV voucher vs company expense without PV. */
+export function expensePvReportRemark(row: StatementLineRow): string {
+  if (row.matched_expense_has_pv === false) return "ค่าใช้จ่ายบริษัท";
+  if (row.matched_expense_has_pv === true) return "ใบสำคัญจ่าย";
+  const shortened = shortenMatchReason(row.match_reason);
+  if (shortened.startsWith("ค่าใช้จ่ายบริษัท")) return "ค่าใช้จ่ายบริษัท";
+  if (shortened.startsWith("ใบสำคัญจ่าย")) return "ใบสำคัญจ่าย";
+  return "ใบสำคัญจ่าย";
+}
+
 export function formatReportRemark(row: StatementLineRow): string {
   const status = normalizeMatchStatus(row.match_status);
   if (status === "pending" || status === "unmatched") {
@@ -845,6 +860,9 @@ export function formatReportRemark(row: StatementLineRow): string {
   }
 
   const refType = (row.matched_ref_type ?? "").trim().toLowerCase();
+  if (refType === "expense_pv") {
+    return expensePvReportRemark(row);
+  }
   if (refType && REMARK_BY_REF_TYPE[refType]) {
     return REMARK_BY_REF_TYPE[refType];
   }

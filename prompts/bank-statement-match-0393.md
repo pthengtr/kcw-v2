@@ -33,7 +33,7 @@ Scope rules:
 4. Touch both directions while `match_status` in (`pending`, `unmatched`):
    - `direction = 'in'` → sales sources first, then non-sales inflows
    - `direction = 'out'` → expense PV sources, then non-expense outflows
-5. **Re-match `unmatched` every run** — a prior `unmatched` is not final. 3TR / 3TAR / expense_receipt / a `fin_3rv_lines` month total often land after the bank feed; when a unique candidate now exists, overwrite the old unmatched decision. Never skip `unmatched` rows.
+5. **Re-match `unmatched` every run** — a prior `unmatched` is not final. 3TR / 3TAR / expense_receipt (with or without PV) / a `fin_3rv_lines` month total often land after the bank feed; when a unique candidate now exists, overwrite the old unmatched decision. Never skip `unmatched` rows.
 6. **Never write `match_status = ignored`** — operator-only (exclude from monthly Excel). Interest / WHT → `matched` with the proper `matched_ref_type`. Possible duplicate rows → `review` (`possible_duplicate`); ask the operator to set `ignored` manually if confirmed.
 7. Never change amount / description / source_* / any money fields
 8. Write only `match_*` and `matched_*` fields
@@ -168,20 +168,22 @@ Matching to inbound deposits:
 
 ## Match sources — OUTBOUND (priority order)
 
-### 1) App payment vouchers PV / 3PV (`public.expense_*`)
+### 1) App company expenses (`public.expense_receipt`)
 
 Primary source: `public.expense_receipt`  
 Join: `public.payment_method` on `payment_uuid`, optional `public.branch` for notes.
 
-These are the in-app expenses that print as **PV…** (HQ) / **3PV…** (SYP สี่แยกพัฒนา). Do **not** use `raw_kcw.raw_hq_pvmas_notes_vouchers` for this account.
+Match **every** eligible `expense_receipt` paid from this account — **do not require** a printed PV / `pv_number`.
+
+**Policy from 2026-11-01 (1 พ.ย. 2569):** PV numbers (`pv_number`, printed **PV…** / **3PV…**) are issued **only** for director reimbursement (`คืนเงินสำรองจ่ายกรรมการ`). Other company bills stay in `expense_receipt` with `pv_number IS NULL`. Still match them via amount + date. Do **not** use `raw_kcw.raw_hq_pvmas_notes_vouchers` for this account.
 
 Filter payment methods:
 
 1. **Direct 0393 pay** — `payment_description ILIKE '%0393%'` (stored as `กสิกร xxxxxx0393`, `voucher_type = individual`; last-4 of this account)
-2. **Director reimbursement** — `payment_description ILIKE '%คืนเงินสำรอง%'` (`voucher_type = group`). These are often banked as transfers to Narumon / X2446 who paid cash; they still belong to the PV expense workflow
+2. **Director reimbursement** — `payment_description ILIKE '%คืนเงินสำรอง%'` (`voucher_type = group`). These are often banked as transfers to Narumon / X2446 who paid cash; they still get a PV and use the same match path
 3. Do **not** use `payment_description ILIKE '%4759%'` — those belong to account **233-1-18475-9**
 
-**Amount to match (critical):** bank `amount` equals the voucher **net paid**, not raw `signed_total` alone:
+**Amount to match (critical):** bank `amount` equals the receipt **net paid**, not raw `signed_total` alone:
 
 ```text
 total_net =
@@ -192,29 +194,37 @@ total_net =
 
 Round to 2 decimals. Prefer `abs(total_net) = amount`. Fall back to `abs(signed_total) = amount` only when net does not hit and signed is uniquely clear.
 
-Date window:
+**Match date (critical):** use `coalesce(payment_date, receipt_date::date)` as the source date.
 
-- Auto-`matched`: same calendar day on `receipt_date::date = txn_date`, or within **txn_date − 3 .. txn_date + 3** when same-day is empty but amount is unique
+- Prefer `payment_date` when set
+- If `payment_date` is null, fall back to `receipt_date::date` (previous rule)
+
+Date window (against that source date vs `txn_date`):
+
+- Auto-`matched`: same calendar day, or within **txn_date − 3 .. txn_date + 3** when same-day is empty but amount is unique
 - Relaxed `review`: unique net within **txn_date − 7 .. txn_date + 7** — populate matched refs + `⚠️ วันที่ไม่ตรงช่วงปกติ:` warning
 - Multiple candidates → `review`
 
-| Kind | Meaning | `match_status` | `match_reason` (Thai) |
-|---|---|---|---|
-| `expense_pv_same_day` | Unique net on same `receipt_date` | `matched` | `ใบสำคัญจ่าย PV (วันเดียวกัน)` |
-| `expense_pv_near` | Unique net within ±3d auto window | `matched` if clearly unique else `review` | `ใบสำคัญจ่าย PV (ใกล้วัน)` |
-| `expense_pv_relaxed` | Unique net within ±7d relaxed window | `review` | `ใบสำคัญจ่าย PV (วันไม่ตรง — รอตรวจ)` |
-| `expense_pv_bundle` | Several receipts sum to one transfer | `matched` / `review` | `ใบสำคัญจ่าย PV (รวมหลายใบ)` |
-| ambiguous | Multiple candidates | `review` | `ใบสำคัญจ่าย PV (กำกวม)` |
+| Kind | Meaning | `match_status` | `match_reason` (Thai) — with PV | `match_reason` (Thai) — no PV |
+|---|---|---|---|---|
+| `expense_pv_same_day` | Unique net on same match date | `matched` | `ใบสำคัญจ่าย PV (วันเดียวกัน)` | `ค่าใช้จ่ายบริษัท (วันเดียวกัน)` |
+| `expense_pv_near` | Unique net within ±3d auto window | `matched` if clearly unique else `review` | `ใบสำคัญจ่าย PV (ใกล้วัน)` | `ค่าใช้จ่ายบริษัท (ใกล้วัน)` |
+| `expense_pv_relaxed` | Unique net within ±7d relaxed window | `review` | `ใบสำคัญจ่าย PV (วันไม่ตรง — รอตรวจ)` | `ค่าใช้จ่ายบริษัท (วันไม่ตรง — รอตรวจ)` |
+| `expense_pv_bundle` | Several receipts sum to one transfer | `matched` / `review` | `ใบสำคัญจ่าย PV (รวมหลายใบ)` | `ค่าใช้จ่ายบริษัท (รวมหลายใบ)` |
+| ambiguous | Multiple candidates | `review` | `ใบสำคัญจ่าย PV (กำกวม)` | `ค่าใช้จ่ายบริษัท (กำกวม)` |
 
-`matched_ref_type = expense_pv`  
-`matched_ref_id = <receipt_uuid>` (comma-separated UUIDs for bundles). Put `receipt_number` and voucher description in `match_notes`.
+Choose PV vs no-PV wording from whether the candidate has `pv_number` set.
 
-Notes from May/June probe:
+`matched_ref_type = expense_pv` (keep this value)  
+`matched_ref_id = <receipt_uuid>` only (comma-separated UUIDs for bundles). **Never** put `pv_number` / `receipt_number` in `matched_ref_id`. Put `receipt_number`, `pv_number` (if any), and voucher description in `match_notes`.
+
+Notes from May/June / Nov 2026:
 
 - Using `total_net` (not `signed_total`) covers ~**88%** of outflows 1:1 against `%0393%` + director-reimbursement receipts
-- Same-day hits dominate for direct `%0393%` payments (tax, SSO, rent, suppliers)
+- Same-day / same-`payment_date` hits dominate for direct `%0393%` payments (tax, SSO, rent, suppliers)
+- From Nov 2026, non-refund company expenses often have **no** `pv_number` — still match by `receipt_uuid` + `payment_date`
 - Small director reimbursements to X2446 are usually 1:1 same day; phone / multi-bill days may need a **bundle**
-- Some `receipt_number` values already look like `PV69…` / `3PV69…` (rent etc.) — still match via `expense_receipt`, not PARTS9 PVMAS
+- Some `receipt_number` values already look like `PV69…` / `3PV69…` (rent etc.) — still match via `expense_receipt` UUID, not PARTS9 PVMAS
 - `expense_general` with `%0393%` payment was **not** observed in May/June — do not invent general-row matches unless a unique hit appears
 
 ### 1c) Branch parts reimbursement — ใบสำคัญรับเงิน 3RV (ซื้อไม่ VAT ขาย VAT)
@@ -266,7 +276,7 @@ Do not retouch rows already `matched` / `manual` / `review`. July `3RV6907` (2,2
 | Internal sweep out | `internal_transfer` | `matched` | **Always classify** large transfers to X6184 / X4759 / X7236 / other KCW accounts when counterpart is clear from `raw_json` or same-day sister-account inflow — do not leave `pending`/`unmatched`. Report label: `โอนไป KTB 2486006184` / `โอนไป KBANK …` from `matched_ref_id` | `โอนภายใน` |
 | Director parts reimbursement | `rvmas` | `matched` / `review` | Use §1c for an exact `fin_3rv_lines` month total paid to Narumon. Other Narumon cash repayments stay `expense_pv` | `คืนเงินอะไหล่สาขา (กรรมการ)` |
 | 3CTAR / sales adjustment refund | — | `review` | Small transfer to X2446 that exactly equals a same-day 3TAR shortfall / 3CTAR adjustment — explain both legs in `match_notes` | `โอนคืนปรับปรุงยอดขาย` |
-| No unique expense | — | `unmatched` / `review` | Do not invent blind subset-sums across many receipts | `ยังไม่พบใบสำคัญจ่าย` |
+| No unique expense | — | `unmatched` / `review` | Do not invent blind subset-sums across many receipts | `ยังไม่พบบิลค่าใช้จ่าย` |
 
 July 2026: six outs to X6184 / X4759 were operator-marked `โอนภายใน` — the agent must finish those as `matched` + `internal_transfer` on every run (including rows still `unmatched` / `pending` from older runs).
 ## Exclusions (do not use)
@@ -304,7 +314,7 @@ Always set:
 
 Confidence guide:
 
-- Clear 1:1 3TR / 3TAR T+1 / expense PV same-day / exact 3RV month ≥ **0.95**
+- Clear 1:1 3TR / 3TAR T+1 / expense same-day (by `payment_date` / fallback `receipt_date`) / exact 3RV month ≥ **0.95**
 - 3TR bundle / QR remainder / 3TAR T+2–T+3 / expense near-day ≈ **0.85–0.90**
 - Expense multi-receipt bundle ≈ **0.80–0.90** (use `review` if unsure)
 - Ambiguous → `review` and confidence ≤ **0.55**
@@ -318,8 +328,8 @@ Examples:
 - `จับคู่กับบิลโอน 3TR6905-002 จำนวน 417.30 บาท วันที่ 02/05/2026 (Thai QR 1 ต่อ 1)`
 - `ยอดเหลือจากบิลโอน 3TR ที่ยังไม่ถูกโอนแยก (3TR6906-007,3TR6906-008) รวม 2,635.45 บาท เข้าผ่าน Thai QR วันที่ 08/06/2026`
 - `ยอดขายสุทธิรายวัน (3TAR หัก 3CNTAR) ของวันที่ 01/05/2026 จำนวน 53,630.80 บาท เข้าบัญชีวันถัดไป (02/05/2026)`
-- `จับคู่กับใบสำคัญจ่าย PV จาก expense_receipt IV69050238 (CLEAR OPP TAPE) สุทธิ 13,057.00 บาท วันที่ 06/05/2026 ชำระผ่าน กสิกร xxxxxx0393`
-- `จับคู่กับใบสำคัญจ่ายคืนเงินสำรอง 452203 (ค่าขนส่ง PMPL) สุทธิ 25,131.15 บาท โอนเข้า X2446 วันที่ 04/05/2026`
+- `จับคู่กับค่าใช้จ่ายบริษัทจาก expense_receipt IV69050238 (receipt_uuid=…) สุทธิ 13,057.00 บาท วันจ่าย 06/05/2026 ชำระผ่าน กสิกร xxxxxx0393`
+- `จับคู่กับใบสำคัญจ่ายคืนเงินสำรอง 452203 (receipt_uuid=… ค่าขนส่ง PMPL) สุทธิ 25,131.15 บาท โอนเข้า X2446 วันที่ 04/05/2026`
 - `โอนไป KTB X2446 น.ส.นฤมล วิทยผโลท จำนวน 2,292.16 บาท วันที่ 29/10/2026 ยอดรวมใบสำคัญรับเงินสาขา 3RV6907-001 ถึง 3RV6907-010 เดือน 07/69 (ซื้อไม่ VAT ขาย VAT)`
 - `โอนภายในไปบัญชี X6184 จำนวน 200,000.00 บาท — ไม่ใช่ค่าใช้จ่าย`
 

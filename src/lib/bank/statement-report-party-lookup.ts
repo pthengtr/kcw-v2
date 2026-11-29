@@ -18,6 +18,8 @@ type NameBill = {
   date: string;
   payment?: string;
   item?: string;
+  /** True when expense_receipt.pv_number is set. */
+  hasPv?: boolean;
 };
 
 /** Minimal admin client used by report party lookup (Next.js + Edge Function). */
@@ -181,7 +183,8 @@ async function lookupExpenseReceipts(
       const id = String(row.receipt_uuid ?? "").trim();
       if (!id) continue;
       const name = normalizePartyDisplayName(relatedText(row.party, "party_name"));
-      const bill = String(row.pv_number || row.receipt_number || "").trim();
+      const pvNumber = String(row.pv_number ?? "").trim();
+      const bill = String(pvNumber || row.receipt_number || "").trim();
       const items = itemsByReceipt.get(id) ?? [];
       const voucher = String(row.voucher_description ?? "").trim();
       map.set(id, {
@@ -190,6 +193,7 @@ async function lookupExpenseReceipts(
         date: "",
         payment: relatedText(row.payment_method, "payment_description"),
         item: items.join(", ") || voucher,
+        hasPv: Boolean(pvNumber),
       });
     }
   }
@@ -376,6 +380,15 @@ export async function attachMatchedPartyAndBills(
       expenseExtra = expenseReimbursementLabel(ids, expense);
     }
 
+    const expenseHits =
+      t === "expense_pv"
+        ? ids.map((id) => expense.get(id)).filter(Boolean)
+        : [];
+    const matchedExpenseHasPv =
+      expenseHits.length === 0
+        ? row.matched_expense_has_pv ?? null
+        : expenseHits.some((hit) => hit?.hasPv);
+
     return {
       ...row,
       matched_party_name: picked.name || row.matched_party_name || null,
@@ -385,6 +398,7 @@ export async function attachMatchedPartyAndBills(
         ? {
             matched_payment_description: expenseExtra.payment || null,
             matched_expense_label: expenseExtra.label || null,
+            matched_expense_has_pv: matchedExpenseHasPv,
           }
         : {}),
     };

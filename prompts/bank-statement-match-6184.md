@@ -43,7 +43,7 @@ Scope rules:
 4. Touch both directions while `match_status` in (`pending`, `unmatched`):
    - `direction = 'out'` → payroll / expense PV / PIMAS cheque sources first
    - `direction = 'in'` → **internal funding only** (no sales / RVMAS matching)
-5. **Re-match `unmatched` every run** — a prior `unmatched` is not final. Payroll / expense_receipt / PIMAS often lag the bank clear; when a unique candidate now exists, overwrite the old unmatched decision. Never skip `unmatched` rows.
+5. **Re-match `unmatched` every run** — a prior `unmatched` is not final. Payroll / expense_receipt (with or without PV) / PIMAS often lag the bank clear; when a unique candidate now exists, overwrite the old unmatched decision. Never skip `unmatched` rows.
 6. **Never write `match_status = ignored`** — operator-only (exclude from monthly Excel). Possible duplicate rows → `review` (`possible_duplicate`); ask the operator to set `ignored` manually if confirmed.
 7. Never change amount / description / source_* / any money fields
 8. Write only `match_*` and `matched_*` fields
@@ -106,19 +106,21 @@ Notes from May/June 2026 probe:
 - June: `PAY1` 435,851.00 on 2026-06-26 + TR 714.00 same day = **436,565.00** = HQ 376,779 + SYP 59,786 (`receipt_date` 2026-06-27)
 - May salary HQ+SYP = 409,870.00 had **no** matching `PAY1` / bundle inside the May–June statement window — leave related open outs alone; do not force ICAS cheques onto payroll
 
-### 2) App expense PV / utilities (`public.expense_receipt`)
+### 2) App company expenses / utilities (`public.expense_receipt`)
 
 Primary source: `public.expense_receipt`  
 Join: `public.payment_method` on `payment_uuid`, optional `public.party` for notes.
 
-These print as **PV…** (HQ) / **3PV…** (SYP) in the expense voucher UI. Match via `expense_receipt`, not PARTS9 PVMAS.
+Match **every** eligible `expense_receipt` paid from this account — **do not require** a printed PV / `pv_number`. Match via `expense_receipt`, not PARTS9 PVMAS.
+
+**Policy from 2026-11-01 (1 พ.ย. 2569):** PV numbers are issued **only** for director reimbursement (`คืนเงินสำรองจ่ายกรรมการ`). Other company bills (including utilities) may have `pv_number IS NULL` and must still match.
 
 Filter payment methods:
 
 1. **Direct 6184 pay** — `payment_description = 'กรุงไทย xxxxxx6184'` (`voucher_type = individual`)
 2. **Group multi-invoice cheque** — `payment_description ILIKE '%6184%จ่ายรวม%'` (`voucher_type = group`) when present
 
-**Amount to match:** bank `amount` equals voucher **net paid**:
+**Amount to match:** bank `amount` equals receipt **net paid**:
 
 ```text
 total_net =
@@ -129,32 +131,40 @@ total_net =
 
 Round to 2 decimals. Prefer `abs(total_net) = amount`. Fall back to `abs(signed_total) = amount` only when net does not hit and signed is uniquely clear.
 
-Date window:
+**Match date (critical):** use `coalesce(payment_date, receipt_date::date)` as the source date.
 
-- Auto-`matched`: same calendar day on `receipt_date::date = txn_date`, or within **txn_date − 3 .. txn_date + 3** when same-day is empty but amount is unique
+- Prefer `payment_date` when set
+- If `payment_date` is null, fall back to `receipt_date::date` (previous rule)
+
+Date window (against that source date vs `txn_date`):
+
+- Auto-`matched`: same calendar day, or within **txn_date − 3 .. txn_date + 3** when same-day is empty but amount is unique
 - Relaxed `review`: unique net within **txn_date − 7 .. txn_date + 7** — populate matched refs + `⚠️ วันที่ไม่ตรงช่วงปกติ:` warning
 - Multiple candidates → `review`
 - Multi-receipt **bundle** only when payment method is the **group** 6184 method (or a clearly same-day unique sum); otherwise do not invent blind subset-sums
 
 Common May/June pattern: **Provincial Electricity** bank description (`Provincial Electricit…`) 1:1 with `voucher_description` ค่าไฟฟ้า and party การไฟฟ้าส่วนภูมิภาค.
 
-| Kind | Meaning | `match_status` | `match_reason` (Thai) |
-|---|---|---|---|
-| `expense_pv_same_day` | Unique net on same `receipt_date` | `matched` | `ใบสำคัญจ่าย PV (วันเดียวกัน)` |
-| `expense_pv_near` | Unique net within ±3d auto window | `matched` if clearly unique else `review` | `ใบสำคัญจ่าย PV (ใกล้วัน)` |
-| `expense_pv_relaxed` | Unique net within ±7d relaxed window | `review` | `ใบสำคัญจ่าย PV (วันไม่ตรง — รอตรวจ)` |
-| `expense_pv_utility` | Electricity / utility transfer | `matched` | `ใบสำคัญจ่าย PV (ค่าสาธารณูปโภค)` |
-| `expense_pv_bundle` | Several receipts on group cheque | `matched` / `review` | `ใบสำคัญจ่าย PV (รวมหลายใบ)` |
-| ambiguous | Multiple candidates | `review` | `ใบสำคัญจ่าย PV (กำกวม)` |
+| Kind | Meaning | `match_status` | `match_reason` (Thai) — with PV | `match_reason` (Thai) — no PV |
+|---|---|---|---|---|
+| `expense_pv_same_day` | Unique net on same match date | `matched` | `ใบสำคัญจ่าย PV (วันเดียวกัน)` | `ค่าใช้จ่ายบริษัท (วันเดียวกัน)` |
+| `expense_pv_near` | Unique net within ±3d auto window | `matched` if clearly unique else `review` | `ใบสำคัญจ่าย PV (ใกล้วัน)` | `ค่าใช้จ่ายบริษัท (ใกล้วัน)` |
+| `expense_pv_relaxed` | Unique net within ±7d relaxed window | `review` | `ใบสำคัญจ่าย PV (วันไม่ตรง — รอตรวจ)` | `ค่าใช้จ่ายบริษัท (วันไม่ตรง — รอตรวจ)` |
+| `expense_pv_utility` | Electricity / utility transfer | `matched` | `ใบสำคัญจ่าย PV (ค่าสาธารณูปโภค)` | `ค่าใช้จ่ายบริษัท (ค่าสาธารณูปโภค)` |
+| `expense_pv_bundle` | Several receipts on group cheque | `matched` / `review` | `ใบสำคัญจ่าย PV (รวมหลายใบ)` | `ค่าใช้จ่ายบริษัท (รวมหลายใบ)` |
+| ambiguous | Multiple candidates | `review` | `ใบสำคัญจ่าย PV (กำกวม)` | `ค่าใช้จ่ายบริษัท (กำกวม)` |
 
-`matched_ref_type = expense_pv`  
-`matched_ref_id = <receipt_uuid>` (comma-separated for bundles). Put `receipt_number`, PV/3PV-style id if present, and voucher description in `match_notes`.
+Choose PV vs no-PV wording from whether the candidate has `pv_number` set.
+
+`matched_ref_type = expense_pv` (keep this value)  
+`matched_ref_id = <receipt_uuid>` only (comma-separated for bundles). **Never** put `pv_number` / `receipt_number` in `matched_ref_id`. Put `receipt_number`, `pv_number` (if any), and voucher description in `match_notes`.
 
 Confidence: clear same-day utility ≥ **0.95**; near-day unique ≈ **0.85–0.90**
 
-Notes from May/June 2026 probe:
+Notes from May/June / Nov 2026 probe:
 
 - Direct 6184 individual receipts in-window are almost only **electricity** (4 outs matched 1:1)
+- From Nov 2026, utility / company expenses may have **no** `pv_number` — still match by `receipt_uuid` + `payment_date`
 - Tax / SSO / phones that historically used 6184 moved to **064-8-92039-3** (ends 0393), then from **July 2026** to **233-1-18475-9** (ends 4759) — do not pull those payment-method receipts onto 6184
 - `expense_general` with payment 6184 was **not** observed — do not invent general-row matches unless a unique hit appears
 
@@ -242,7 +252,7 @@ Notes from May/June 2026 probe:
 | Category | `match_status` | Notes | `match_reason` (Thai) |
 |---|---|---|---|
 | Employee advance / small personal TR | `review` or `unmatched` | Recurring ฿3,000 transfers to employees (July: Ronnachai / Nutcha / Jaksunit) with no expense_receipt — do not invent cash `expense_general` links | `พนักงานเบิกเงินล่วงหน้า` |
-| No unique expense / cheque source | `unmatched` / `review` | Leave open for rematch when PIMAS / PV catches up | `ยังไม่พบใบสำคัญจ่าย` |
+| No unique expense / cheque source | `unmatched` / `review` | Leave open for rematch when PIMAS / expense receipt catches up | `ยังไม่พบบิลค่าใช้จ่าย` |
 
 Do not invent links to cash `expense_general` on unrelated payment methods.
 ## Match sources — INBOUND (internal funding only)
@@ -304,7 +314,7 @@ Always set:
 Examples:
 
 - `จับคู่เงินเดือนมิ.ย. HQ+SYP (Salary HQ 6/26 + Salary SYP 06/26) รวม 436,565.00 บาท — PAY1 435,851.00 กับโอนส่วนต่าง 714.00 วันที่ 26/06/2026`
-- `จับคู่กับใบสำคัญจ่ายค่าไฟฟ้า 000095634096 สุทธิ 8,274.37 บาท วันที่ 22/05/2026 ชำระผ่าน กรุงไทย xxxxxx6184 (Provincial Electricity)`
+- `จับคู่กับค่าใช้จ่ายบริษัทค่าไฟฟ้า 000095634096 (receipt_uuid=…) สุทธิ 8,274.37 บาท วันจ่าย 22/05/2026 ชำระผ่าน กรุงไทย xxxxxx6184 (Provincial Electricity)`
 - `เช็คเลขที่ 10127780 เคลียร์ ICAS ยอด 136,633.00 บาท วันที่ 05/05/2026 — ยังไม่พบ expense_receipt ยอดตรง รอตรวจ`
 - `เช็คเลขที่ 10127908 เคลียร์วันที่ 22/06/2026 ยอด 219,945.05 บาท — อาจตรงกับบิลของผู้ขาย 7SSY: D-O-260100347 78,382.58 บาท + D-O-260300852 141,558.89 บาท รวม 219,941.47 บาท ต่าง 3.58 บาท ทั้งสองบิลถูกระบุว่าชำระแล้วแต่ไม่มีเลข PVMAS รอตรวจสอบ`
 - `โอนภายในจากบัญชี 248-0-42113-9 จำนวน 86,000.00 บาท วันที่ 01/07/2026 — เติมเงินบัญชีเช็ค/เงินเดือน`

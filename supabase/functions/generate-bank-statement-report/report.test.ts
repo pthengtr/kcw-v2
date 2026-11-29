@@ -146,6 +146,32 @@ describe("bank statement report columns", () => {
     expect(
       formatReportRemark(
         baseRow({
+          matched_ref_type: "expense_pv",
+          match_reason: "ใบสำคัญจ่าย PV (วันเดียวกัน)",
+          matched_expense_has_pv: true,
+        }),
+      ),
+    ).toBe("ใบสำคัญจ่าย");
+    expect(
+      formatReportRemark(
+        baseRow({
+          matched_ref_type: "expense_pv",
+          match_reason: "ค่าใช้จ่ายบริษัท (วันเดียวกัน)",
+          matched_expense_has_pv: false,
+        }),
+      ),
+    ).toBe("ค่าใช้จ่ายบริษัท");
+    expect(
+      formatReportRemark(
+        baseRow({
+          matched_ref_type: "expense_pv",
+          match_reason: "ค่าใช้จ่ายบริษัท (ใกล้วัน)",
+        }),
+      ),
+    ).toBe("ค่าใช้จ่ายบริษัท");
+    expect(
+      formatReportRemark(
+        baseRow({
           matched_ref_type: "tar_cntar_net",
           match_reason: "ยอดขายสุทธิ TAR (เข้าวันถัดไป)",
         }),
