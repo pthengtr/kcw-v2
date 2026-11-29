@@ -62,7 +62,8 @@ export const expenseCreateReceiptFormDefaultValues: ExpenseCreateReceiptFormDefa
     payment_uuid: "",
     receipt_number: "",
     receipt_date: new Date(),
-    payment_date: undefined,
+    // Default payment date to bill date; user may clear if unpaid.
+    payment_date: new Date(),
     vat: "7",
     withholding: "0",
     discount: "0",
@@ -76,7 +77,7 @@ export const expenseCreateCreditNoteFormDefaultValues: ExpenseCreateCreditNoteFo
     payment_uuid: "",
     receipt_number: "",
     receipt_date: new Date(),
-    payment_date: undefined,
+    payment_date: new Date(),
     vat: "7",
     withholding: "0",
     discount: "0",
@@ -88,7 +89,7 @@ const expenseCretaeReceiptFormFieldLabel = {
   party_uuid: "ชื่อบริษัท",
   receipt_number: "เลขที่เอกสาร",
   receipt_date: "วันที่บิล",
-  payment_date: "วันที่ใบสำคัญ",
+  payment_date: "วันที่ชำระ",
   payment_uuid: "ชำระโดย",
   remark: "หมายเหตุ",
   vat: "ภาษี",
@@ -177,7 +178,7 @@ export const formSchema = z.object({
       value === "" || value === null || value === undefined ? undefined : value,
     z.coerce
       .date({
-        invalid_type_error: "วันที่ใบสำคัญไม่ถูกต้อง",
+        invalid_type_error: "วันที่ชำระไม่ถูกต้อง",
       })
       .optional()
   ),
@@ -348,13 +349,12 @@ export default function ExpenseCreateReceiptForm({
     console.log(dataRpc);
     if (dataRpc) {
       const receiptUuid = update ? selectedReceipt?.receipt_uuid : dataRpc;
+      // payment_date is independent of voucher_type (PV issuance rules unchanged).
       const paymentDateRaw = formData.get("payment_date");
       const paymentDate =
-        selectedPaymentMethod.voucher_type === "skip"
-          ? null
-          : typeof paymentDateRaw === "string" && paymentDateRaw
-            ? paymentDateRaw
-            : null;
+        typeof paymentDateRaw === "string" && paymentDateRaw
+          ? paymentDateRaw
+          : null;
 
       if (receiptUuid) {
         const { error: paymentDateError } = await supabase
