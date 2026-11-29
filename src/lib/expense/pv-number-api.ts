@@ -1,11 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ExpenseReceiptType, UUID } from "@/lib/types/models";
+import { shouldAutoIssueExpensePv } from "@/lib/expense/pv-issue";
 
 type EnsureRow = { receipt_uuid: UUID; pv_number: string | null };
 
 /**
- * Assign permanent PV numbers for receipts that are eligible but still null.
- * Idempotent; skip-type and credit notes stay null.
+ * Assign permanent PV numbers for receipts that are auto-eligible but still null.
+ * Idempotent; skip-type, credit notes, and non-director methods stay null unless
+ * already assigned. Does not force-issue special cases.
  */
 export async function ensureStoredPvNumbers(
   supabase: SupabaseClient,
@@ -27,12 +29,7 @@ export async function ensureStoredPvNumbers(
   }
 
   const missing = receipts
-    .filter(
-      (r) =>
-        !r.pv_number &&
-        r.doc_type !== "CREDIT_NOTE" &&
-        !skip.has(r.payment_uuid)
-    )
+    .filter((r) => shouldAutoIssueExpensePv(r, skip))
     .map((r) => r.receipt_uuid);
 
   if (missing.length === 0) return receipts;
@@ -58,4 +55,24 @@ export async function ensureStoredPvNumbers(
     const pv = byId.get(r.receipt_uuid);
     return pv ? { ...r, pv_number: pv } : r;
   });
+}
+
+/**
+ * Force-issue a PV for a special-case bill (admin). Idempotent when already set.
+ */
+export async function forceIssueExpensePvNumber(
+  supabase: SupabaseClient,
+  receiptUuid: UUID
+): Promise<{ pv_number: string | null; error: string | null }> {
+  const { data, error } = await supabase.rpc("fn_ensure_expense_pv_number", {
+    p_receipt_uuid: receiptUuid,
+    p_force: true,
+  });
+
+  if (error) {
+    return { pv_number: null, error: error.message };
+  }
+
+  const pv = typeof data === "string" && data ? data : null;
+  return { pv_number: pv, error: pv ? null : "ไม่สามารถออกใบสำคัญจ่ายได้" };
 }

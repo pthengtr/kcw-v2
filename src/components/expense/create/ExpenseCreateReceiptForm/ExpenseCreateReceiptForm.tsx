@@ -349,7 +349,7 @@ export default function ExpenseCreateReceiptForm({
     console.log(dataRpc);
     if (dataRpc) {
       const receiptUuid = update ? selectedReceipt?.receipt_uuid : dataRpc;
-      // payment_date is independent of voucher_type (PV issuance rules unchanged).
+      // payment_date drives PV series month; auto-issue only for director refunds.
       const paymentDateRaw = formData.get("payment_date");
       const paymentDate =
         typeof paymentDateRaw === "string" && paymentDateRaw
@@ -367,10 +367,11 @@ export default function ExpenseCreateReceiptForm({
           return;
         }
 
-        // Assign permanent PV once (no-op for skip / credit note / already set).
+        // Auto PV: director advance refund + payment_date only (RPC no-op otherwise).
+        // Idempotent when pv_number already set.
         const { error: pvError } = await supabase.rpc(
           "fn_ensure_expense_pv_number",
-          { p_receipt_uuid: receiptUuid }
+          { p_receipt_uuid: receiptUuid, p_force: false }
         );
         if (pvError) {
           console.log(pvError);

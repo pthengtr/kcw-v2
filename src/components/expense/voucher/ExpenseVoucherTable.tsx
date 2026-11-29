@@ -138,7 +138,10 @@ export default function ExpenseVoucherTable({
   const currentDate = getMonthBasedOn10th();
 
   let newVouchers = expenseVouchers
-    .filter((voucher) => !skipVoucher.includes(voucher.payment_uuid))
+    .filter(
+      (voucher) =>
+        !!voucher.pv_number && !skipVoucher.includes(voucher.payment_uuid)
+    )
     .map((obj) => {
       const taxOnly =
         (obj.total_amount - obj.discount - obj.tax_exempt) * (obj.vat / 100);
