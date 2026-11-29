@@ -153,7 +153,7 @@ async function lookupExpenseReceipts(
       admin
         .from("expense_receipt")
         .select(
-          "receipt_uuid,receipt_number,voucher_description,party:party_uuid(party_name),payment_method:payment_uuid(payment_description)",
+          "receipt_uuid,receipt_number,pv_number,voucher_description,party:party_uuid(party_name),payment_method:payment_uuid(payment_description)",
         )
         .in("receipt_uuid", batch),
       admin
@@ -181,7 +181,7 @@ async function lookupExpenseReceipts(
       const id = String(row.receipt_uuid ?? "").trim();
       if (!id) continue;
       const name = normalizePartyDisplayName(relatedText(row.party, "party_name"));
-      const bill = String(row.receipt_number ?? "").trim();
+      const bill = String(row.pv_number || row.receipt_number || "").trim();
       const items = itemsByReceipt.get(id) ?? [];
       const voucher = String(row.voucher_description ?? "").trim();
       map.set(id, {

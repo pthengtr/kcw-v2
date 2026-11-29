@@ -22,6 +22,8 @@ export type ExpenseReceiptType = {
   voucher_description: string;
   tax_exempt: number;
   doc_type: string;
+  /** Permanent PV / 3PV document number; null until assigned. */
+  pv_number?: string | null;
   ref_receipt_uuid?: UUID | undefined;
   expense_receipt?: ExpenseReceiptType | undefined;
 };
