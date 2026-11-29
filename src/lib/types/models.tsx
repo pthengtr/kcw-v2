@@ -24,6 +24,11 @@ export type ExpenseReceiptType = {
   doc_type: string;
   /** Permanent PV / 3PV document number; null until assigned. */
   pv_number?: string | null;
+  /**
+   * When set, `pv_number` is retained for audit/no-reuse but hidden from the
+   * normal voucher list (soft-cancel).
+   */
+  pv_cancelled_at?: string | null;
   ref_receipt_uuid?: UUID | undefined;
   expense_receipt?: ExpenseReceiptType | undefined;
 };

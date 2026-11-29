@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   PV_AUTO_ISSUE_FROM,
   canManuallyIssueExpensePv,
+  hasActiveExpensePv,
+  hasCancelledExpensePv,
   hasExpensePaymentDate,
   shouldAutoIssueExpensePv,
   voucherMonthFromPaymentDate,
@@ -100,6 +102,26 @@ describe("shouldAutoIssueExpensePv", () => {
   });
 });
 
+describe("hasActiveExpensePv / hasCancelledExpensePv", () => {
+  it("treats soft-cancelled numbers as inactive but retained", () => {
+    expect(hasActiveExpensePv({ pv_number: "PV6911001" })).toBe(true);
+    expect(
+      hasActiveExpensePv({
+        pv_number: "PV6911001",
+        pv_cancelled_at: "2026-11-29T00:00:00Z",
+      })
+    ).toBe(false);
+    expect(
+      hasCancelledExpensePv({
+        pv_number: "PV6911001",
+        pv_cancelled_at: "2026-11-29T00:00:00Z",
+      })
+    ).toBe(true);
+    expect(hasCancelledExpensePv({ pv_number: "PV6911001" })).toBe(false);
+    expect(hasActiveExpensePv({ pv_number: null })).toBe(false);
+  });
+});
+
 describe("canManuallyIssueExpensePv", () => {
   it("allows special-case issue when unpaid PV and payment date exist", () => {
     expect(
@@ -110,11 +132,18 @@ describe("canManuallyIssueExpensePv", () => {
     ).toBe(true);
   });
 
-  it("blocks when PV already exists, credit note, or no payment date", () => {
+  it("blocks when PV already exists (incl. cancelled), credit note, or no payment date", () => {
     expect(
       canManuallyIssueExpensePv({
         payment_date: "2026-11-05",
         pv_number: "PV6911001",
+      })
+    ).toBe(false);
+    expect(
+      canManuallyIssueExpensePv({
+        payment_date: "2026-11-05",
+        pv_number: "PV6911001",
+        pv_cancelled_at: "2026-11-29T00:00:00Z",
       })
     ).toBe(false);
     expect(
