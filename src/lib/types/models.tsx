@@ -7,7 +7,7 @@ export type ExpenseReceiptType = {
   user_id: string;
   receipt_number: string;
   receipt_date: string;
-  /** Optional PV date; null/undefined → voucher uses receipt_date (bill date). */
+  /** Optional payment date; null/undefined → unpaid or voucher falls back to receipt_date. */
   payment_date?: string | null;
   vat: number;
   withholding: number;

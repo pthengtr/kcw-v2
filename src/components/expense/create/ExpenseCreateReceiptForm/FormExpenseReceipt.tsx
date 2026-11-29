@@ -15,9 +15,13 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { useContext } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { ExpenseContext, ExpenseContextType } from "../../ExpenseProvider";
 import { ExpenseCreateReceiptFormDefaultType } from "./ExpenseCreateReceiptForm";
+import {
+  isDirectorAdvanceRefundPayment,
+  isSameCalendarDay,
+} from "@/lib/expense/payment-date";
 
 interface FormProps<T extends FieldValues> {
   defaultValues: T;
@@ -41,12 +45,32 @@ export default function FormExpenseReceipt<T extends FieldValues>({
     ExpenseContext
   ) as ExpenseContextType;
 
-  const needsVoucher =
-    !!selectedPaymentMethod && selectedPaymentMethod.voucher_type !== "skip";
+  const fieldNames = Object.keys(defaultValues);
 
-  const fieldNames = Object.keys(defaultValues).filter(
-    (name) => name !== "payment_date" || needsVoucher
+  const receiptDate = form.watch("receipt_date");
+  const prevReceiptDateRef = useRef<Date | undefined>(
+    receiptDate instanceof Date ? receiptDate : undefined
   );
+
+  // Keep payment_date aligned with bill date while it still tracks the bill
+  // (user has not cleared it or picked a different day). Skip for director
+  // advance refunds — those stay blank until the real refund date is entered.
+  useEffect(() => {
+    const prev = prevReceiptDateRef.current;
+    const next =
+      receiptDate instanceof Date && !Number.isNaN(receiptDate.getTime())
+        ? receiptDate
+        : undefined;
+    prevReceiptDateRef.current = next;
+
+    if (!prev || !next || isSameCalendarDay(prev, next)) return;
+    if (isDirectorAdvanceRefundPayment(selectedPaymentMethod)) return;
+
+    const paymentDate = form.getValues("payment_date");
+    if (paymentDate instanceof Date && isSameCalendarDay(paymentDate, prev)) {
+      form.setValue("payment_date", next);
+    }
+  }, [form, receiptDate, selectedPaymentMethod]);
 
   return (
     <_Form {...form}>

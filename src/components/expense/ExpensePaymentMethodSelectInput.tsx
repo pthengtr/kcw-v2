@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useCallback, useContext, useEffect, useId, useState } from "react";
 import { ExpenseContext, ExpenseContextType } from "./ExpenseProvider";
 import { PaymentMethodType } from "@/lib/types/models";
+import { resolvePaymentDateForMethodChange } from "@/lib/expense/payment-date";
 
 export default function ExpensePaymentMethodSelectInput() {
   const {
@@ -59,9 +60,14 @@ export default function ExpensePaymentMethodSelectInput() {
       (item) => item.payment_uuid === payment_uuid
     );
     setSelectedPaymentMethod(method);
-    if (method?.voucher_type === "skip") {
-      formExpenseReceipt.setValue("payment_date", undefined);
-    }
+    formExpenseReceipt.setValue(
+      "payment_date",
+      resolvePaymentDateForMethodChange({
+        method,
+        receiptDate: formExpenseReceipt.getValues("receipt_date"),
+        currentPaymentDate: formExpenseReceipt.getValues("payment_date"),
+      })
+    );
   }
 
   return (
