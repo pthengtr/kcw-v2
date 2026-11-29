@@ -1,19 +1,9 @@
-"use client";
-import { Loader2 } from "lucide-react";
-import dynamic from "next/dynamic";
+import ExpenseSummaryPage from "@/components/expense/manage/ExpenseSummaryPage";
+import { ROLE_ADMIN } from "@/lib/auth/rbac-pages";
+import { getMyPageAccess } from "@/lib/auth/page-access";
 
-const ExpenseSummaryPage = dynamic(
-  () => import("@/components/expense/manage/ExpenseSummaryPage"),
-  {
-    ssr: false, // ⛔ disables server-side rendering
-    loading: () => (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/70 backdrop-blur-sm">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    ),
-  }
-);
-
-export default function Summary() {
-  return <ExpenseSummaryPage />;
+export default async function Summary() {
+  const { roleKeys } = await getMyPageAccess();
+  const canIssuePv = roleKeys.includes(ROLE_ADMIN);
+  return <ExpenseSummaryPage canIssuePv={canIssuePv} />;
 }

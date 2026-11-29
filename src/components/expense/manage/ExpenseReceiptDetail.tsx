@@ -8,7 +8,13 @@ import ExpenseReceiptLinkedOffsets from "./ExpenseReceiptLinkedOffsets";
 import { getMyCookie } from "@/app/(root)/action";
 import { defaultReceiptEntryColumnVisibility } from "./ExpenseEntryColumn";
 
-export default function ExpenseSummaryDetail() {
+type ExpenseSummaryDetailProps = {
+  canIssuePv?: boolean;
+};
+
+export default function ExpenseSummaryDetail({
+  canIssuePv = false,
+}: ExpenseSummaryDetailProps) {
   const { receiptEntries, selectedReceipt } = useContext(
     ExpenseContext
   ) as ExpenseContextType;
@@ -52,6 +58,7 @@ export default function ExpenseSummaryDetail() {
       <ExpenseEntryTable
         columnVisibility={columnVisibility}
         paginationPageSize={paginationPageSize}
+        canIssuePv={canIssuePv}
       />
       {selectedReceipt && columnVisibility && paginationPageSize && (
         <div className="flex w-full flex-col gap-4 self-stretch sm:w-auto sm:flex-row sm:self-end">

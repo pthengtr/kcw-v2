@@ -12,7 +12,13 @@ import ExpenseReceiptSearchForm from "./ExpenseReceiptSearchForm";
 import ResetTableCookiesDropdown from "@/components/common/ResetTableCookiesDropdown";
 import ExpensePageHeader from "../ExpensePageHeader";
 
-export default function ExpenseSummaryPage() {
+type ExpenseSummaryPageProps = {
+  canIssuePv?: boolean;
+};
+
+export default function ExpenseSummaryPage({
+  canIssuePv = false,
+}: ExpenseSummaryPageProps) {
   const { resetCreateReceiptForm } = useContext(
     ExpenseContext
   ) as ExpenseContextType;
@@ -112,7 +118,7 @@ export default function ExpenseSummaryPage() {
           )}
         </div>
         <div className="flex-1 p-2">
-          <ExpenseReceiptDetail />
+          <ExpenseReceiptDetail canIssuePv={canIssuePv} />
         </div>
       </div>
     </section>

@@ -10,17 +10,20 @@ import {
 } from "./ExpenseEntryColumn";
 import ExpenseUpdateReceiptButton from "./ExpenseUpdateReceiptButton";
 import ExpenseDeleteReceiptButton from "./ExpenseDeleteReceiptButton";
+import ExpenseIssuePvButton from "./ExpenseIssuePvButton";
 import CommonImageManagerDialog from "@/components/common/CommonImageManagerDialog";
 import { Button } from "@/components/ui/button";
 
 type ExpenseEntryTableProps = {
   columnVisibility: typeof defaultReceiptEntryColumnVisibility | undefined;
   paginationPageSize: number | undefined;
+  canIssuePv?: boolean;
 };
 
 export default function ExpenseEntryTable({
   columnVisibility,
   paginationPageSize,
+  canIssuePv = false,
 }: ExpenseEntryTableProps) {
   const {
     totalEntry,
@@ -94,6 +97,11 @@ export default function ExpenseEntryTable({
                 <div className="text-xl italic">
                   {selectedReceipt.receipt_number}
                 </div>
+                {selectedReceipt.pv_number ? (
+                  <div className="text-sm text-muted-foreground">
+                    ใบสำคัญจ่าย {selectedReceipt.pv_number}
+                  </div>
+                ) : null}
               </div>
               <CommonImageManagerDialog
                 receiptUuid={selectedReceipt.receipt_uuid}
@@ -110,6 +118,7 @@ export default function ExpenseEntryTable({
                 size="sm"
                 receipt_uuid={selectedReceipt.receipt_uuid}
               />
+              <ExpenseIssuePvButton canIssuePv={canIssuePv} />
               <ExpenseDeleteReceiptButton />
             </div>
           </h2>
