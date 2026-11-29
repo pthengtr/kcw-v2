@@ -366,6 +366,15 @@ export default function ExpenseCreateReceiptForm({
           toast.error(paymentDateError.message);
           return;
         }
+
+        // Assign permanent PV once (no-op for skip / credit note / already set).
+        const { error: pvError } = await supabase.rpc(
+          "fn_ensure_expense_pv_number",
+          { p_receipt_uuid: receiptUuid }
+        );
+        if (pvError) {
+          console.log(pvError);
+        }
       }
 
       uploadReceiptFiles(receiptUuid, pendingFiles);

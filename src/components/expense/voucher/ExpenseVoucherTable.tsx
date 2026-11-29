@@ -15,6 +15,7 @@ import {
   expenseVoucherColumn,
 } from "./ExpenseVoucherColumn";
 import { createClient } from "@/lib/supabase/client";
+import { ensureStoredPvNumbers } from "@/lib/expense/pv-number-api";
 import { BILL_CYCLE_DATE, getMonthBasedOn10th } from "@/lib/utils";
 import ExpenseVoucherSearchForm from "./ExpenseVoucherSearchForm";
 import ExpenseVoucherPrintDialog from "./ExpenseVoucherPrintDialog";
@@ -90,11 +91,12 @@ export default function ExpenseVoucherTable({
       }
 
       if (data) {
-        setExpenseVouchers(data);
+        const withPv = await ensureStoredPvNumbers(supabase, data, skipVoucher);
+        setExpenseVouchers(withPv);
       }
       if (count !== null && count !== undefined) setTotalVouchers(count);
     },
-    [setExpenseVouchers, setTotalVouchers, supabase]
+    [setExpenseVouchers, setTotalVouchers, skipVoucher, supabase]
   );
 
   const getPayment = useCallback(
@@ -112,11 +114,6 @@ export default function ExpenseVoucherTable({
       }
 
       if (data) {
-        // setGroupVoucher(
-        //   data
-        //     .filter((payment_method) => payment_method.voucher_type === "group")
-        //     .map((payment_method) => payment_method.payment_uuid)
-        // );
         setSkipVoucher(
           data
             .filter((payment_method) => payment_method.voucher_type === "skip")
@@ -127,105 +124,45 @@ export default function ExpenseVoucherTable({
     [supabase]
   );
 
+  const [paymentLoaded, setPaymentLoaded] = useState(false);
+
   useEffect(() => {
+    getPayment().finally(() => setPaymentLoaded(true));
+  }, [getPayment]);
+
+  useEffect(() => {
+    if (!paymentLoaded) return;
     getVouchers(branch);
-    getPayment();
-  }, [branch, getPayment, getVouchers]);
+  }, [branch, getVouchers, paymentLoaded]);
 
   const currentDate = getMonthBasedOn10th();
-  const voucherMM = currentDate
-    .toLocaleDateString("th-TH", { month: "2-digit" })
-    .slice(-2);
-  const voucherYY = currentDate
-    .toLocaleDateString("th-TH", {
-      year: "2-digit",
-    })
-    .slice(-2);
 
-  let newVouchers = expenseVouchers.map((obj) => {
-    const taxOnly =
-      (obj.total_amount - obj.discount - obj.tax_exempt) * (obj.vat / 100);
-    const withholdingOnly =
-      (obj.total_amount - obj.discount - obj.tax_exempt) *
-      (obj.withholding / 100);
-    const totalNet =
-      obj.total_amount - obj.discount + taxOnly - withholdingOnly;
+  let newVouchers = expenseVouchers
+    .filter((voucher) => !skipVoucher.includes(voucher.payment_uuid))
+    .map((obj) => {
+      const taxOnly =
+        (obj.total_amount - obj.discount - obj.tax_exempt) * (obj.vat / 100);
+      const withholdingOnly =
+        (obj.total_amount - obj.discount - obj.tax_exempt) *
+        (obj.withholding / 100);
+      const totalNet =
+        obj.total_amount - obj.discount + taxOnly - withholdingOnly;
 
-    // decide voucher_date: explicit payment_date, else special method, else bill date
-    const voucher_date = obj.payment_date
-      ? new Date(obj.payment_date)
-      : obj.payment_uuid === "e98a3376-9b5d-40f1-89be-298d5b99fcef"
-        ? new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0) // last day of month
-        : new Date(obj.receipt_date);
+      // decide voucher_date: explicit payment_date, else special method, else bill date
+      const voucher_date = obj.payment_date
+        ? new Date(obj.payment_date)
+        : obj.payment_uuid === "e98a3376-9b5d-40f1-89be-298d5b99fcef"
+          ? new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0) // last day of month
+          : new Date(obj.receipt_date);
 
-    return {
-      ...obj,
-      receipt_number: obj.receipt_number.slice(-13),
-      totalNet,
-      voucherId: "",
-      voucher_date: voucher_date,
-    };
-  });
-
-  let index = 1;
-  // remove skip type
-  newVouchers = newVouchers.filter(
-    (voucher) => !skipVoucher.includes(voucher.payment_uuid)
-  );
-
-  const branchPrefix =
-    branch === "4975a5a1-90e6-443a-9921-c6c637f4631c" ? "3" : "";
-  // // assign vocher id to inidividual type
-  // const individualVouchers = newVouchers
-  //   .filter((voucher) => !groupVoucher.includes(voucher.payment_uuid))
-  //   .map((voucher) => {
-  //     return {
-  //       ...voucher,
-  //       voucherId:
-  //         branchPrefix +
-  //         "PV" +
-  //         voucherYY +
-  //         voucherMM +
-  //         String(index++).padStart(3, "0"),
-  //     };
-  //   });
-
-  // let groupVouchers = newVouchers.filter((voucher) =>
-  //   groupVoucher.includes(voucher.payment_uuid)
-  // );
-
-  // const uniqueSuppliers = new Set(
-  //   groupVouchers.map((voucher) => voucher.party_uuid)
-  // );
-
-  // uniqueSuppliers.forEach((unique_supplier_uuid) => {
-  //   groupVouchers = groupVouchers.map((voucher) => {
-  //     if (voucher.party_uuid === unique_supplier_uuid) {
-  //       return {
-  //         ...voucher,
-  //         voucherId:
-  //           "PV" + voucherYY + voucherMM + String(index).padStart(3, "0"),
-  //       };
-  //     }
-  //     return voucher;
-  //   });
-
-  //   index++;
-  // });
-
-  // newVouchers = [...individualVouchers, ...groupVouchers];
-
-  newVouchers = newVouchers.map((voucher) => {
-    return {
-      ...voucher,
-      voucherId:
-        branchPrefix +
-        "PV" +
-        voucherYY +
-        voucherMM +
-        String(index++).padStart(3, "0"),
-    };
-  });
+      return {
+        ...obj,
+        receipt_number: obj.receipt_number.slice(-13),
+        totalNet,
+        voucherId: obj.pv_number ?? "",
+        voucher_date: voucher_date,
+      };
+    });
 
   newVouchers.sort((a, b) => a.voucherId.localeCompare(b.voucherId));
 
