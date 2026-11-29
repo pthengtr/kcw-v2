@@ -16,6 +16,7 @@ import {
 } from "./ExpenseVoucherColumn";
 import { createClient } from "@/lib/supabase/client";
 import { ensureStoredPvNumbers } from "@/lib/expense/pv-number-api";
+import { hasActiveExpensePv } from "@/lib/expense/pv-issue";
 import { BILL_CYCLE_DATE, getMonthBasedOn10th } from "@/lib/utils";
 import ExpenseVoucherSearchForm from "./ExpenseVoucherSearchForm";
 import ExpenseVoucherPrintDialog from "./ExpenseVoucherPrintDialog";
@@ -140,7 +141,8 @@ export default function ExpenseVoucherTable({
   let newVouchers = expenseVouchers
     .filter(
       (voucher) =>
-        !!voucher.pv_number && !skipVoucher.includes(voucher.payment_uuid)
+        hasActiveExpensePv(voucher) &&
+        !skipVoucher.includes(voucher.payment_uuid)
     )
     .map((obj) => {
       const taxOnly =

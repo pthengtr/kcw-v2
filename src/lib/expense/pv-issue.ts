@@ -9,6 +9,8 @@ export const PV_AUTO_ISSUE_FROM = "2026-11-01";
 export type PvIssueReceipt = {
   doc_type?: string | null;
   pv_number?: string | null;
+  /** Soft-cancel timestamp; number kept for history / no-reuse. */
+  pv_cancelled_at?: string | Date | null;
   payment_date?: string | Date | null;
   payment_uuid?: string | null;
   payment_method?: {
@@ -16,6 +18,24 @@ export type PvIssueReceipt = {
     voucher_type?: string | null;
   } | null;
 };
+
+/** Active PV shown on the normal voucher list (not soft-cancelled). */
+export function hasActiveExpensePv(
+  receipt: Pick<PvIssueReceipt, "pv_number" | "pv_cancelled_at">
+): boolean {
+  if (!receipt.pv_number) return false;
+  if (receipt.pv_cancelled_at == null || receipt.pv_cancelled_at === "") {
+    return true;
+  }
+  return false;
+}
+
+/** Cancelled PV kept for audit / history on the bill detail page. */
+export function hasCancelledExpensePv(
+  receipt: Pick<PvIssueReceipt, "pv_number" | "pv_cancelled_at">
+): boolean {
+  return !!receipt.pv_number && !hasActiveExpensePv(receipt);
+}
 
 /** True when a calendar payment date is present (ISO day or Date). */
 export function hasExpensePaymentDate(
@@ -63,6 +83,7 @@ export function shouldAutoIssueExpensePv(
   receipt: PvIssueReceipt,
   skipPaymentUuids?: ReadonlySet<string>
 ): boolean {
+  // Any stored number (active or cancelled) blocks a new assignment.
   if (receipt.pv_number) return false;
   if (receipt.doc_type === "CREDIT_NOTE") return false;
 
@@ -84,6 +105,7 @@ export function shouldAutoIssueExpensePv(
  * Requires a real payment date; blocks credit notes and existing PV numbers.
  */
 export function canManuallyIssueExpensePv(receipt: PvIssueReceipt): boolean {
+  // Block when a PV already exists — including soft-cancelled (no reuse / no dup).
   if (receipt.pv_number) return false;
   if (receipt.doc_type === "CREDIT_NOTE") return false;
   return hasExpensePaymentDate(receipt.payment_date);

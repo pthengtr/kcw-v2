@@ -99,7 +99,9 @@ export default function ExpenseEntryTable({
                 </div>
                 {selectedReceipt.pv_number ? (
                   <div className="text-sm text-muted-foreground">
-                    ใบสำคัญจ่าย {selectedReceipt.pv_number}
+                    {selectedReceipt.pv_cancelled_at
+                      ? `ใบสำคัญจ่าย ${selectedReceipt.pv_number} (ยกเลิก — ประวัติ)`
+                      : `ใบสำคัญจ่าย ${selectedReceipt.pv_number}`}
                   </div>
                 ) : null}
               </div>
