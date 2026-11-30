@@ -18,7 +18,19 @@ const QuerySchema = z.object({
   view: z.enum(["book", "doc"]).optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
+  /** Comma-separated document types; omit for all. Empty string = none (no download). */
+  sheets: z.string().optional(),
 });
+
+function parseSheetsParam(raw: string | undefined): string[] | null | "none" {
+  if (raw == null) return null;
+  const names = raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (names.length === 0) return "none";
+  return names;
+}
 
 export async function GET(req: Request) {
   const permCheck = await requireVatRegisterRead();
@@ -34,9 +46,15 @@ export async function GET(req: Request) {
     view: url.searchParams.get("view") || undefined,
     from: url.searchParams.get("from") || undefined,
     to: url.searchParams.get("to") || undefined,
+    sheets: url.searchParams.get("sheets") ?? undefined,
   });
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid query" }, { status: 400 });
+  }
+
+  const sheetFilter = parseSheetsParam(parsed.data.sheets);
+  if (sheetFilter === "none") {
+    return NextResponse.json({ error: "เลือกประเภทเอกสารก่อนดาวน์โหลด" }, { status: 400 });
   }
 
   try {
@@ -55,6 +73,7 @@ export async function GET(req: Request) {
       month: parsed.data.month,
       branch: parsed.data.branch ?? "ALL",
       side: parsed.data.side ?? "ALL",
+      sheets: sheetFilter,
     });
     if (!download) {
       return NextResponse.json({ error: "ไม่มีรายการในช่วงวันที่ที่เลือก" }, { status: 404 });

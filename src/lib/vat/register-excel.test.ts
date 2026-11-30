@@ -239,6 +239,25 @@ describe("vat workbook files", () => {
     expect(syp.company).toEqual(SYP_COMPANY);
     expect(syp.sheets.map((sheet) => sheet.name)).toEqual(["3TD", "รวม"]);
   });
+
+  it("limits Excel books to the selected document types", () => {
+    const [sales] = vatRegisterWorkbookFiles(rows, {
+      month: "2026-10",
+      branch: "HQ",
+      side: "sales",
+      sheets: ["TAD", "TO"],
+    });
+    expect(sales.sheets.map((sheet) => sheet.name)).toEqual(["TAD", "TO", "รวม"]);
+
+    const [purchase] = vatRegisterWorkbookFiles(rows, {
+      month: "2026-10",
+      branch: "HQ",
+      side: "purchase",
+      sheets: ["เครดิต"],
+    });
+    expect(purchase.sheets.map((sheet) => sheet.name)).toEqual(["เครดิต", "รวม"]);
+    expect(purchase.sheets[0].rows.map((row) => row[2])).toEqual(["B2610-001", "รวม"]);
+  });
 });
 
 describe("vat workbook bytes", () => {

@@ -12,6 +12,7 @@ import {
 import {
   BadgeCheck,
   Camera,
+  Check,
   ChevronDown,
   Columns3,
   FileSpreadsheet,
@@ -37,6 +38,7 @@ import { isGeneratedVatBill } from "@/lib/vat/generated-bill";
 import { isOnlineTaxVatBill } from "@/lib/vat/online-bill";
 import {
   compareVatRegisterRows,
+  filterVatRegisterBySheets,
   filterVatRegisterRows,
   isIssuedToBill,
   summarizeVatRegister,
@@ -44,8 +46,10 @@ import {
   fullInvoiceLineKey,
   monthEndIso,
   monthStartIso,
+  pruneVatSheetSelection,
   splitInclusiveVat,
   tadRefFromToRemark,
+  toggleVatSheetSelection,
   vatAccountingMonth,
   vatBillDrill,
   vatLineKey,
@@ -54,6 +58,9 @@ import {
   vatReportingMonth,
   vatRequiresReceipt,
   vatSheetLabel,
+  vatSheetSelectionExportParam,
+  vatSheetSelectionHasAny,
+  vatSheetSelectionIsAll,
   vatTracksPayment,
   type VatExpenseImage,
   type VatFileKind,
@@ -62,6 +69,7 @@ import {
   type VatRegisterKpiKey,
   type VatRegisterRow,
   type VatRegisterSide,
+  type VatSheetSelection,
 } from "@/lib/vat/register";
 import {
   isVatRegisterColumnId,
@@ -228,7 +236,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const [branch, setBranch] = useState<BranchFilter>("ALL");
   const [side, setSide] = useState<SideFilter>("ALL");
   const [view, setView] = useState<ViewFilter>("BOOK");
-  const [sheet, setSheet] = useState<string>("ALL");
+  const [selectedSheets, setSelectedSheets] = useState<VatSheetSelection>("ALL");
   const [kpiOpen, setKpiOpen] = useState(true);
   const [kpi, setKpi] = useState<VatRegisterKpiKey | null>(null);
   const [rows, setRows] = useState<VatRegisterRow[]>([]);
@@ -296,13 +304,16 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   }, [rows, side, branch]);
 
   useEffect(() => {
-    if (sheet !== "ALL" && !sheets.includes(sheet)) setSheet("ALL");
-  }, [sheet, sheets]);
+    setSelectedSheets((current) => pruneVatSheetSelection(current, sheets));
+  }, [sheets]);
+
+  const allSheetsSelected = vatSheetSelectionIsAll(selectedSheets, sheets);
+  const hasSheetSelection = vatSheetSelectionHasAny(selectedSheets);
 
   const sheetRows = useMemo(() => {
-    const filtered = sheet === "ALL" ? rows : rows.filter((row) => row.sheet === sheet);
+    const filtered = filterVatRegisterBySheets(rows, selectedSheets);
     return [...filtered].sort(compareVatRegisterRows);
-  }, [rows, sheet]);
+  }, [rows, selectedSheets]);
 
   const datedRows = useMemo(
     () =>
@@ -316,8 +327,12 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   );
   const kpis = useMemo(() => summarizeVatRegister(inUseRows), [inUseRows]);
   const bookTotals = useMemo(() => summarizeVatRegisterMoney(inUseRows), [inUseRows]);
-  const showPayment = sheet === "ALL" || vatTracksPayment(sheet);
-  const showReceipts = sheet === "ALL" || vatRequiresReceipt(sheet);
+  const showPayment =
+    selectedSheets === "ALL" ||
+    (selectedSheets.size > 0 && [...selectedSheets].some((name) => vatTracksPayment(name)));
+  const showReceipts =
+    selectedSheets === "ALL" ||
+    (selectedSheets.size > 0 && [...selectedSheets].some((name) => vatRequiresReceipt(name)));
   const shownColumns = useMemo(
     () => visibleVatRegisterColumns(hiddenColumns, showPayment),
     [hiddenColumns, showPayment]
@@ -352,7 +367,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 
   useEffect(() => {
     setPage(1);
-  }, [dateFrom, dateTo, sheet, query, kpi]);
+  }, [dateFrom, dateTo, selectedSheets, query, kpi]);
 
   const totals = useMemo(() => summarizeVatRegisterMoney(visible), [visible]);
   const pageCount = useMemo(
@@ -376,6 +391,10 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       : "sales";
 
   async function downloadExcel() {
+    if (!hasSheetSelection) {
+      setDownloadError("เลือกประเภทเอกสารก่อนดาวน์โหลด");
+      return;
+    }
     setDownloading(true);
     setDownloadError(null);
     try {
@@ -385,6 +404,8 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       if (view === "DOC") params.set("view", "doc");
       if (dateFrom) params.set("from", dateFrom);
       if (dateTo) params.set("to", dateTo);
+      const exportSheets = vatSheetSelectionExportParam(selectedSheets, sheets);
+      if (exportSheets) params.set("sheets", exportSheets.join(","));
       const res = await fetch(`/api/vat/register/export?${params.toString()}`);
       if (!res.ok) {
         const json = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -474,8 +495,12 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
         <Button
           type="button"
           variant="outline"
-          disabled={downloading}
-          title="ไฟล์เดียวกับรายงานที่ส่งขึ้น Google Drive ตามเดือน สาขา และประเภทที่เลือก"
+          disabled={downloading || !hasSheetSelection}
+          title={
+            hasSheetSelection
+              ? "ไฟล์เดียวกับรายงานที่ส่งขึ้น Google Drive ตามเดือน สาขา และประเภทที่เลือก"
+              : "เลือกประเภทเอกสารก่อนดาวน์โหลด"
+          }
           onClick={() => void downloadExcel()}
         >
           {downloading ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
@@ -610,14 +635,33 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       </section>
 
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-        <SheetButton active={sheet === "ALL"} onClick={() => setSheet("ALL")}>
+        <SheetButton active={allSheetsSelected} onClick={() => setSelectedSheets("ALL")}>
           ทั้งหมด
         </SheetButton>
-        {sheets.map((name) => (
-          <SheetButton key={name} active={sheet === name} onClick={() => setSheet(name)}>
-            {vatSheetLabel(name)}
-          </SheetButton>
-        ))}
+        {sheets.map((name) => {
+          const active =
+            selectedSheets === "ALL" || selectedSheets.has(name);
+          return (
+            <SheetButton
+              key={name}
+              active={active}
+              showCheck={active}
+              onClick={() =>
+                setSelectedSheets((current) => toggleVatSheetSelection(current, name, sheets))
+              }
+            >
+              {vatSheetLabel(name)}
+            </SheetButton>
+          );
+        })}
+        <SheetButton
+          active={false}
+          muted
+          disabled={!hasSheetSelection}
+          onClick={() => setSelectedSheets(new Set())}
+        >
+          ล้างการเลือก
+        </SheetButton>
       </div>
 
       <label className="flex max-w-md flex-col gap-1 text-sm">
@@ -639,7 +683,9 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
             <Loader2 className="h-5 w-5 animate-spin" />
           </div>
         ) : visible.length === 0 ? (
-          <p className="py-10 text-center text-sm text-slate-500">{emptyVatRegisterLabel(query, kpi)}</p>
+          <p className="py-10 text-center text-sm text-slate-500">
+            {emptyVatRegisterLabel(query, kpi, !hasSheetSelection)}
+          </p>
         ) : (
           <>
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
@@ -801,7 +847,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
               ) : visible.length === 0 ? (
                 <tr>
                   <td colSpan={shownColumns.length + 1} className="px-3 py-10 text-center text-slate-500">
-                    {emptyVatRegisterLabel(query, kpi)}
+                    {emptyVatRegisterLabel(query, kpi, !hasSheetSelection)}
                   </td>
                 </tr>
               ) : (
@@ -924,7 +970,12 @@ function PartyLines({ row }: { row: VatRegisterRow }) {
   );
 }
 
-function emptyVatRegisterLabel(query: string, kpi: VatRegisterKpiKey | null): string {
+function emptyVatRegisterLabel(
+  query: string,
+  kpi: VatRegisterKpiKey | null,
+  noSheetsSelected = false
+): string {
+  if (noSheetsSelected) return "เลือกประเภทเอกสารเพื่อแสดงรายการ";
   if (query.trim() && kpi) return "ไม่พบบิลในกลุ่มนี้";
   if (query.trim()) return "ไม่พบบิลที่ค้นหา";
   if (kpi) return "ไม่มีรายการในกลุ่มนี้";
@@ -1118,21 +1169,33 @@ function SheetButton({
   active,
   onClick,
   children,
+  showCheck = false,
+  muted = false,
+  disabled = false,
 }: {
   active: boolean;
   onClick: () => void;
   children: ReactNode;
+  showCheck?: boolean;
+  muted?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={
+      disabled={disabled}
+      aria-pressed={active}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-sm",
         active
-          ? "shrink-0 rounded-full bg-slate-900 px-3 py-1 text-sm text-white"
-          : "shrink-0 rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-700"
-      }
+          ? "bg-slate-900 text-white"
+          : muted
+            ? "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+      )}
     >
+      {showCheck ? <Check className="h-3.5 w-3.5" aria-hidden /> : null}
       {children}
     </button>
   );
