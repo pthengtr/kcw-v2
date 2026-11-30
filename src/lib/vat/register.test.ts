@@ -6,12 +6,15 @@ import {
   vatAccountingMonth,
   compareSheets,
   compareVatRegisterRows,
+  filterVatRegisterBySheets,
   filterVatRegisterRows,
   fullInvoiceLineKey,
   isIssuedToBill,
   monthEndIso,
+  pruneVatSheetSelection,
   summarizeVatRegister,
   summarizeVatRegisterMoney,
+  toggleVatSheetSelection,
   vatBillDrill,
   vatLineKey,
   vatDocumentsComplete,
@@ -22,6 +25,9 @@ import {
   vatRegisterSheetTabs,
   vatRequiresReceipt,
   vatSheetLabel,
+  vatSheetSelectionExportParam,
+  vatSheetSelectionHasAny,
+  vatSheetSelectionIsAll,
   vatTracksPayment,
   vatUploadDocMonth,
   splitInclusiveVat,
@@ -227,6 +233,43 @@ describe("purchase sheet tabs", () => {
     expect(vatSheetLabel("สด")).toBe("ซื้อสด");
     expect(vatSheetLabel("ลดหนี้ซื้อ")).toBe("ลดหนี้ภาษีซื้อ");
     expect(vatSheetLabel("ค่าใช้จ่าย")).toBe("ค่าใช้จ่าย");
+  });
+});
+
+describe("sheet multi-select", () => {
+  const available = ["TAR", "TD", "TAD"];
+
+  it("defaults to all types and filters to the selected subset", () => {
+    const rows = [
+      { sheet: "TAR" },
+      { sheet: "TD" },
+      { sheet: "TAD" },
+    ];
+    expect(filterVatRegisterBySheets(rows, "ALL")).toEqual(rows);
+    expect(filterVatRegisterBySheets(rows, new Set(["TD", "TAD"]))).toEqual([
+      { sheet: "TD" },
+      { sheet: "TAD" },
+    ]);
+    expect(filterVatRegisterBySheets(rows, new Set())).toEqual([]);
+    expect(vatSheetSelectionHasAny(new Set())).toBe(false);
+    expect(vatSheetSelectionIsAll("ALL", available)).toBe(true);
+  });
+
+  it("toggles chips without marking accounting unused, and clears to empty", () => {
+    expect(toggleVatSheetSelection("ALL", "TD", available)).toEqual(new Set(["TAR", "TAD"]));
+    expect(toggleVatSheetSelection(new Set(["TAR"]), "TD", available)).toEqual(
+      new Set(["TAR", "TD"])
+    );
+    expect(toggleVatSheetSelection(new Set(["TAR", "TD"]), "TAR", available)).toEqual(
+      new Set(["TD"])
+    );
+    expect(toggleVatSheetSelection(new Set(["TAR", "TD"]), "TAD", available)).toBe("ALL");
+    expect(pruneVatSheetSelection(new Set(["TAR", "GONE"]), available)).toEqual(new Set(["TAR"]));
+    expect(vatSheetSelectionExportParam("ALL", available)).toBeNull();
+    expect(vatSheetSelectionExportParam(new Set(["TD", "TAR"]), available)).toEqual([
+      "TD",
+      "TAR",
+    ]);
   });
 });
 

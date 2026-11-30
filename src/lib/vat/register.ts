@@ -84,6 +84,65 @@ export function vatRegisterSheetTabs(input: {
   return Array.from(names).sort(compareSheets);
 }
 
+/** Multi-select sheet chips: "ALL" = every available type; empty set = none. */
+export type VatSheetSelection = "ALL" | ReadonlySet<string>;
+
+export function vatSheetSelectionIsAll(
+  selection: VatSheetSelection,
+  available: readonly string[]
+): boolean {
+  if (selection === "ALL") return true;
+  return available.length > 0 && available.every((name) => selection.has(name));
+}
+
+export function vatSheetSelectionHasAny(selection: VatSheetSelection): boolean {
+  return selection === "ALL" || selection.size > 0;
+}
+
+export function filterVatRegisterBySheets<T extends { sheet: string }>(
+  rows: readonly T[],
+  selection: VatSheetSelection
+): T[] {
+  if (selection === "ALL") return [...rows];
+  if (selection.size === 0) return [];
+  return rows.filter((row) => selection.has(row.sheet));
+}
+
+/** Drop removed chips; collapse back to "ALL" when every available type is selected. */
+export function pruneVatSheetSelection(
+  selection: VatSheetSelection,
+  available: readonly string[]
+): VatSheetSelection {
+  if (selection === "ALL") return "ALL";
+  const next = new Set([...selection].filter((name) => available.includes(name)));
+  if (vatSheetSelectionIsAll(next, available)) return "ALL";
+  if (next.size === selection.size && [...selection].every((name) => next.has(name))) {
+    return selection;
+  }
+  return next;
+}
+
+export function toggleVatSheetSelection(
+  selection: VatSheetSelection,
+  sheet: string,
+  available: readonly string[]
+): VatSheetSelection {
+  const current = selection === "ALL" ? new Set(available) : new Set(selection);
+  if (current.has(sheet)) current.delete(sheet);
+  else current.add(sheet);
+  if (vatSheetSelectionIsAll(current, available)) return "ALL";
+  return current;
+}
+
+/** Sheet names to send to Excel export; null means no sheet filter (all types). */
+export function vatSheetSelectionExportParam(
+  selection: VatSheetSelection,
+  available: readonly string[]
+): string[] | null {
+  if (selection === "ALL" || vatSheetSelectionIsAll(selection, available)) return null;
+  return [...selection];
+}
+
 export type VatPaidStatus = "unpaid" | "paid";
 export type VatFileKind = "invoice" | "receipt";
 

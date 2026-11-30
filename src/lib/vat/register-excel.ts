@@ -112,6 +112,8 @@ export type VatExportScope = {
   month: string;
   branch: "ALL" | "HQ" | "SYP";
   side: "ALL" | VatRegisterSide;
+  /** When set, only these document-type sheets are included in the workbook. */
+  sheets?: readonly string[] | null;
 };
 
 type BookLine = {
@@ -398,12 +400,20 @@ function dailySummarySheet(
   return { name, title, columns, rows: [...body, totalRow(columns, body)] };
 }
 
+function allowSheet(sheet: string, allowed: ReadonlySet<string> | null): boolean {
+  return !allowed || allowed.has(sheet);
+}
+
 function salesWorkbook(
   rows: VatRegisterRow[],
   branch: "HQ" | "SYP",
-  month: string
+  month: string,
+  allowedSheets: ReadonlySet<string> | null
 ): VatWorkbookFile | null {
-  const specs = branch === "HQ" ? SALES_HQ : SALES_SYP;
+  const specs = (branch === "HQ" ? SALES_HQ : SALES_SYP).filter((spec) =>
+    allowSheet(spec.sheet, allowedSheets)
+  );
+  if (specs.length === 0) return null;
   const tarSheet = branch === "HQ" ? "TAR" : "3TAR";
   const cntarSheet = branch === "HQ" ? "CNTAR" : "3CNTAR";
   const detailSheets: VatSheet[] = [];
@@ -440,18 +450,22 @@ function salesWorkbook(
       sheetFromLines("รวม", "รายงานภาษีขาย (รวม)", SALES_COLUMNS, [...combined].sort(byDisplay))
     );
   }
-  const summary = dailySummarySheet(
-    branch === "HQ" ? "สรุป TAR CNTAR (รายวัน)" : "สรุป 3TAR 3CNTAR (รายวัน)",
-    branch === "HQ"
-      ? "รายงานภาษีขาย (TAR/CNTAR) สรุปรายวัน"
-      : "รายงานภาษีขาย (3TAR/3CNTAR) สรุปรายวัน",
-    tarDaily,
-    cntarDaily,
-    branch === "HQ" ? "เลขที่ TAR" : "เลขที่ 3TAR",
-    branch === "HQ" ? "ยอดรวม TAR" : "ยอดรวม 3TAR",
-    branch === "HQ" ? "เลขที่ CNTAR" : "เลขที่ 3CNTAR",
-    branch === "HQ" ? "ยอดรวม CNTAR" : "ยอดรวม 3CNTAR"
-  );
+  const includeSummary =
+    allowSheet(tarSheet, allowedSheets) || allowSheet(cntarSheet, allowedSheets);
+  const summary = includeSummary
+    ? dailySummarySheet(
+        branch === "HQ" ? "สรุป TAR CNTAR (รายวัน)" : "สรุป 3TAR 3CNTAR (รายวัน)",
+        branch === "HQ"
+          ? "รายงานภาษีขาย (TAR/CNTAR) สรุปรายวัน"
+          : "รายงานภาษีขาย (3TAR/3CNTAR) สรุปรายวัน",
+        tarDaily,
+        cntarDaily,
+        branch === "HQ" ? "เลขที่ TAR" : "เลขที่ 3TAR",
+        branch === "HQ" ? "ยอดรวม TAR" : "ยอดรวม 3TAR",
+        branch === "HQ" ? "เลขที่ CNTAR" : "เลขที่ 3CNTAR",
+        branch === "HQ" ? "ยอดรวม CNTAR" : "ยอดรวม 3CNTAR"
+      )
+    : null;
   if (summary) sheets.push(summary);
   if (sheets.length === 0) return null;
   return {
@@ -464,9 +478,13 @@ function salesWorkbook(
 function purchaseWorkbook(
   rows: VatRegisterRow[],
   branch: "HQ" | "SYP",
-  month: string
-): VatWorkbookFile {
-  const specs = branch === "HQ" ? PURCHASE_HQ : PURCHASE_SYP;
+  month: string,
+  allowedSheets: ReadonlySet<string> | null
+): VatWorkbookFile | null {
+  const specs = (branch === "HQ" ? PURCHASE_HQ : PURCHASE_SYP).filter((spec) =>
+    allowSheet(spec.sheet, allowedSheets)
+  );
+  if (specs.length === 0) return null;
   const combined: DisplayLine[] = [];
   const sheets = specs.map((spec) => {
     const displayed = toDisplay(bookLines(rows, branch, spec.sheet), spec.sheet);
@@ -494,13 +512,21 @@ export function vatRegisterWorkbookFiles(
   scope: VatExportScope
 ): VatWorkbookFile[] {
   const branches: ("HQ" | "SYP")[] = scope.branch === "ALL" ? ["HQ", "SYP"] : [scope.branch];
+  const allowedSheets =
+    scope.sheets && scope.sheets.length > 0 ? new Set(scope.sheets) : null;
+  const scopedRows = allowedSheets
+    ? rows.filter((row) => allowedSheets.has(row.sheet))
+    : rows;
   const files: VatWorkbookFile[] = [];
   for (const branch of branches) {
     if (scope.side !== "purchase") {
-      const sales = salesWorkbook(rows, branch, scope.month);
+      const sales = salesWorkbook(scopedRows, branch, scope.month, allowedSheets);
       if (sales) files.push(sales);
     }
-    if (scope.side !== "sales") files.push(purchaseWorkbook(rows, branch, scope.month));
+    if (scope.side !== "sales") {
+      const purchase = purchaseWorkbook(scopedRows, branch, scope.month, allowedSheets);
+      if (purchase) files.push(purchase);
+    }
   }
   return files;
 }
