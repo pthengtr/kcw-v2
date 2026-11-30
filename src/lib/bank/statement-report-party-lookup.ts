@@ -133,21 +133,45 @@ async function lookupBillAcctNames(
   return map;
 }
 
+type RelatedNameRow = {
+  party_name?: string | null;
+  payment_description?: string | null;
+  item_name?: string | null;
+};
+
+type ExpenseReceiptRow = {
+  receipt_uuid?: string | null;
+  receipt_number?: string | null;
+  pv_number?: string | null;
+  voucher_description?: string | null;
+  party?: RelatedNameRow | RelatedNameRow[] | null;
+  payment_method?: RelatedNameRow | RelatedNameRow[] | null;
+};
+
+type ExpenseEntryRow = {
+  receipt_uuid?: string | null;
+  expense_item?: RelatedNameRow | RelatedNameRow[] | null;
+};
+
 function relatedText(
-  value: { party_name?: string | null; payment_description?: string | null; item_name?: string | null }
-    | Array<{ party_name?: string | null; payment_description?: string | null; item_name?: string | null }>
-    | null
-    | undefined,
+  value: RelatedNameRow | RelatedNameRow[] | null | undefined,
   key: "party_name" | "payment_description" | "item_name",
 ): string {
   const row = Array.isArray(value) ? value[0] : value;
   return String(row?.[key] ?? "").trim();
 }
 
+function asExpenseReceiptRows(data: unknown): ExpenseReceiptRow[] {
+  return Array.isArray(data) ? (data as ExpenseReceiptRow[]) : [];
+}
+
+function asExpenseEntryRows(data: unknown): ExpenseEntryRow[] {
+  return Array.isArray(data) ? (data as ExpenseEntryRow[]) : [];
+}
+
 function indexExpenseReceipt(
   map: Map<string, NameBill>,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  row: any,
+  row: ExpenseReceiptRow,
   itemsByReceipt: Map<string, string[]>,
 ): void {
   const id = String(row.receipt_uuid ?? "").trim();
@@ -190,7 +214,7 @@ async function lookupExpenseReceipts(
         console.error("expense_entry lookup failed", entries.error.message);
         continue;
       }
-      for (const entry of entries.data ?? []) {
+      for (const entry of asExpenseEntryRows(entries.data)) {
         const id = String(entry.receipt_uuid ?? "").trim();
         const item = relatedText(entry.expense_item, "item_name");
         if (!id || !item) continue;
@@ -212,11 +236,12 @@ async function lookupExpenseReceipts(
       console.error("expense_receipt lookup failed", error.message);
       continue;
     }
-    const receiptIds = (data ?? [])
+    const rows = asExpenseReceiptRows(data);
+    const receiptIds = rows
       .map((row) => String(row.receipt_uuid ?? "").trim())
       .filter(Boolean);
     await loadEntries(receiptIds);
-    for (const row of data ?? []) {
+    for (const row of rows) {
       indexExpenseReceipt(map, row, itemsByReceipt);
     }
   }
@@ -243,7 +268,10 @@ async function lookupExpenseReceipts(
     if (pvError) {
       console.error("expense_receipt pv_number lookup failed", pvError.message);
     }
-    const rows = [...(byNumber ?? []), ...(byPv ?? [])];
+    const rows = [
+      ...asExpenseReceiptRows(byNumber),
+      ...asExpenseReceiptRows(byPv),
+    ];
     const receiptIds = [
       ...new Set(
         rows

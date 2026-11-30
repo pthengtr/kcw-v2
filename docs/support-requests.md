@@ -11,8 +11,9 @@ Staff open `/support` in kcw-v2 and choose a **kind**:
 
 1. Ticket row in `public.support_tickets` (`pending`).
 2. HQ `kcw-support-worker` claims it, downloads attachments to `.support-attachments/{id}/`, runs local `agent -p --force` in a git worktree of the matching repo.
-3. Worker pushes a branch, `gh pr create`, `gh pr merge --squash`.
-4. Status → `waiting`. Requester closes (`done`) or reopens with a comment.
+3. For **kcw-v2**, worker runs `npm run build` in the worktree (lint + typecheck, same as Vercel) and **refuses to push/merge** on failure.
+4. Worker pushes a branch, `gh pr create`, `gh pr merge --squash`.
+5. Status → `waiting`. Requester closes (`done`) or reopens with a comment.
 
 ## Flow (data_query)
 
