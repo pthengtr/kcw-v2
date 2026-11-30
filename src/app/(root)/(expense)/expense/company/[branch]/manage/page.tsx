@@ -1,9 +1,7 @@
 import ExpenseSummaryPage from "@/components/expense/manage/ExpenseSummaryPage";
-import { ROLE_ADMIN } from "@/lib/auth/rbac-pages";
-import { getMyPageAccess } from "@/lib/auth/page-access";
 
 export default async function Summary() {
-  const { roleKeys } = await getMyPageAccess();
-  const canIssuePv = roleKeys.includes(ROLE_ADMIN);
-  return <ExpenseSummaryPage canIssuePv={canIssuePv} />;
+  // Any signed-in expense user (page already gated by expense access) can issue
+  // director-refund PVs; the RPC enforces method + series rules.
+  return <ExpenseSummaryPage canIssuePv />;
 }

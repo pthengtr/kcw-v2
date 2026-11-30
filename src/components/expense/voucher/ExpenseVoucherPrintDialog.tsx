@@ -17,10 +17,12 @@ import { ExtendedExpenseReceiptType } from "@/lib/types/models";
 
 type ExpenseVoucherPrintDialog = {
   extendedVouchers: ExtendedExpenseReceiptType[];
+  disabled?: boolean;
 };
 
 export default function ExpenseVoucherPrintDialog({
   extendedVouchers,
+  disabled = false,
 }: ExpenseVoucherPrintDialog) {
   const [open, setOpen] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
@@ -33,10 +35,24 @@ export default function ExpenseVoucherPrintDialog({
 
   return (
     <div className="py-4">
-      {/* Open Print Preview Dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (disabled) return;
+          setOpen(next);
+        }}
+      >
         <DialogTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            title={
+              disabled
+                ? "พิมพ์ได้เฉพาะคืนเงินสำรองจ่ายกรรมการที่มีเลขใบสำคัญแล้ว"
+                : undefined
+            }
+          >
             <Printer /> พิมพ์ใบสำคัญจ่าย
           </Button>
         </DialogTrigger>
@@ -46,7 +62,6 @@ export default function ExpenseVoucherPrintDialog({
             <DialogTitle className="text-center">ตัวอย่างก่อนพิมพ์</DialogTitle>
           </DialogHeader>
 
-          {/* Printable Content  ref={printRef}*/}
           <ExpenseVoucherA4
             printRef={printRef}
             extendedVouchers={extendedVouchers}

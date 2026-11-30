@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
-  PV_AUTO_ISSUE_FROM,
+  PV_SERIES_FROM,
+  buddhistYyMmFromDate,
   canManuallyIssueExpensePv,
+  canPrintExpensePv,
   hasActiveExpensePv,
   hasCancelledExpensePv,
   hasExpensePaymentDate,
+  isPvSeriesAllowed,
   shouldAutoIssueExpensePv,
+  todayIsoDate,
   voucherMonthFromPaymentDate,
 } from "./pv-issue";
 
-describe("PV_AUTO_ISSUE_FROM", () => {
-  it("is 1 พ.ย. 2569 (Gregorian 2026-11-01)", () => {
-    expect(PV_AUTO_ISSUE_FROM).toBe("2026-11-01");
+describe("PV_SERIES_FROM", () => {
+  it("is Buddhist YYMM 6911 (Nov 2569)", () => {
+    expect(PV_SERIES_FROM).toBe("6911");
   });
 });
 
@@ -21,6 +25,25 @@ describe("hasExpensePaymentDate", () => {
     expect(hasExpensePaymentDate(new Date(2026, 10, 5))).toBe(true);
     expect(hasExpensePaymentDate(null)).toBe(false);
     expect(hasExpensePaymentDate("")).toBe(false);
+  });
+});
+
+describe("buddhistYyMmFromDate / isPvSeriesAllowed", () => {
+  it("maps Gregorian Nov 2026 to 6911", () => {
+    expect(buddhistYyMmFromDate("2026-11-01")).toBe("6911");
+    expect(buddhistYyMmFromDate("2026-10-31")).toBe("6910");
+  });
+
+  it("allows 6911 onward only", () => {
+    expect(isPvSeriesAllowed("2026-11-01")).toBe(true);
+    expect(isPvSeriesAllowed("2026-12-15")).toBe(true);
+    expect(isPvSeriesAllowed("2026-10-31")).toBe(false);
+  });
+});
+
+describe("todayIsoDate", () => {
+  it("formats local YYYY-MM-DD", () => {
+    expect(todayIsoDate(new Date(2026, 10, 30))).toBe("2026-11-30");
   });
 });
 
@@ -38,65 +61,14 @@ describe("voucherMonthFromPaymentDate", () => {
 });
 
 describe("shouldAutoIssueExpensePv", () => {
-  const director = {
-    payment_description: "คืนเงินสำรองจ่ายกรรมการ",
-    voucher_type: "group",
-  };
-  const cash = {
-    payment_description: "เงินสด",
-    voucher_type: "individual",
-  };
-  const skip = {
-    payment_description: "บัญชีบริษัท",
-    voucher_type: "skip",
-  };
-
-  it("auto-issues only director refunds with a payment date", () => {
+  it("never auto-issues (manual-only policy)", () => {
     expect(
       shouldAutoIssueExpensePv({
-        payment_method: director,
+        payment_method: {
+          payment_description: "คืนเงินสำรองจ่ายกรรมการ",
+          voucher_type: "group",
+        },
         payment_date: "2026-11-05",
-      })
-    ).toBe(true);
-  });
-
-  it("does not auto-issue director refunds without a payment date", () => {
-    expect(
-      shouldAutoIssueExpensePv({
-        payment_method: director,
-        payment_date: null,
-      })
-    ).toBe(false);
-  });
-
-  it("does not auto-issue other payment methods", () => {
-    expect(
-      shouldAutoIssueExpensePv({
-        payment_method: cash,
-        payment_date: "2026-11-05",
-      })
-    ).toBe(false);
-  });
-
-  it("skips credit notes, skip methods, and existing PV numbers", () => {
-    expect(
-      shouldAutoIssueExpensePv({
-        payment_method: director,
-        payment_date: "2026-11-05",
-        doc_type: "CREDIT_NOTE",
-      })
-    ).toBe(false);
-    expect(
-      shouldAutoIssueExpensePv({
-        payment_method: skip,
-        payment_date: "2026-11-05",
-      })
-    ).toBe(false);
-    expect(
-      shouldAutoIssueExpensePv({
-        payment_method: director,
-        payment_date: "2026-11-05",
-        pv_number: "PV6911001",
       })
     ).toBe(false);
   });
@@ -123,35 +95,85 @@ describe("hasActiveExpensePv / hasCancelledExpensePv", () => {
 });
 
 describe("canManuallyIssueExpensePv", () => {
-  it("allows special-case issue when unpaid PV and payment date exist", () => {
+  const director = {
+    payment_description: "คืนเงินสำรองจ่ายกรรมการ",
+    voucher_type: "group",
+  };
+  const cash = {
+    payment_description: "เงินสด",
+    voucher_type: "individual",
+  };
+
+  it("allows director refunds without a PV even when payment_date is empty", () => {
     expect(
       canManuallyIssueExpensePv({
-        payment_date: "2026-11-05",
-        payment_method: { payment_description: "เงินสด", voucher_type: "individual" },
+        payment_method: director,
+        payment_date: null,
       })
     ).toBe(true);
   });
 
-  it("blocks when PV already exists (incl. cancelled), credit note, or no payment date", () => {
+  it("blocks other methods, existing PV, credit notes, skip", () => {
     expect(
       canManuallyIssueExpensePv({
+        payment_method: cash,
         payment_date: "2026-11-05",
+      })
+    ).toBe(false);
+    expect(
+      canManuallyIssueExpensePv({
+        payment_method: director,
         pv_number: "PV6911001",
       })
     ).toBe(false);
     expect(
       canManuallyIssueExpensePv({
-        payment_date: "2026-11-05",
+        payment_method: director,
+        doc_type: "CREDIT_NOTE",
+      })
+    ).toBe(false);
+    expect(
+      canManuallyIssueExpensePv({
+        payment_method: { ...director, voucher_type: "skip" },
+      })
+    ).toBe(false);
+  });
+});
+
+describe("canPrintExpensePv", () => {
+  const director = {
+    payment_description: "คืนเงินสำรองจ่ายกรรมการ",
+    voucher_type: "group",
+  };
+
+  it("allows print only for director with active PV", () => {
+    expect(
+      canPrintExpensePv({
+        payment_method: director,
+        pv_number: "PV6911001",
+      })
+    ).toBe(true);
+    expect(
+      canPrintExpensePv({
+        payment_method: director,
+        pv_number: null,
+      })
+    ).toBe(false);
+    expect(
+      canPrintExpensePv({
+        payment_method: {
+          payment_description: "เงินสด",
+          voucher_type: "individual",
+        },
+        pv_number: "PV6911002",
+      })
+    ).toBe(false);
+    expect(
+      canPrintExpensePv({
+        payment_method: director,
         pv_number: "PV6911001",
         pv_cancelled_at: "2026-11-29T00:00:00Z",
       })
     ).toBe(false);
-    expect(
-      canManuallyIssueExpensePv({
-        payment_date: "2026-11-05",
-        doc_type: "CREDIT_NOTE",
-      })
-    ).toBe(false);
-    expect(canManuallyIssueExpensePv({ payment_date: null })).toBe(false);
   });
 });
