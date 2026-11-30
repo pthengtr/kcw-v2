@@ -138,7 +138,7 @@ export default function ExpenseVoucherTable({
 
   const currentDate = getMonthBasedOn10th();
 
-  let newVouchers = expenseVouchers
+  const newVouchers = expenseVouchers
     .filter(
       (voucher) =>
         hasActiveExpensePv(voucher) &&
