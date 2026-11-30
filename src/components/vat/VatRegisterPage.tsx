@@ -639,8 +639,9 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           ทั้งหมด
         </SheetButton>
         {sheets.map((name) => {
-          const active =
-            selectedSheets === "ALL" || selectedSheets.has(name);
+          // When "ทั้งหมด" is active, only that chip is highlighted; type chips
+          // get ✓/fill once the user narrows to a multi-select subset.
+          const active = !allSheetsSelected && selectedSheets.has(name);
           return (
             <SheetButton
               key={name}
