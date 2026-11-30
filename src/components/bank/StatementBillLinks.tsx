@@ -196,8 +196,8 @@ export function StatementBillLinks({
           }}
         >
           {expense.length === 1
-            ? "ดูใบสำคัญจ่าย"
-            : `ดูใบสำคัญจ่าย ${expense.length} ใบ`}
+            ? "ดูบิลค่าใช้จ่าย"
+            : `ดูบิลค่าใช้จ่าย ${expense.length} ใบ`}
         </button>
       ) : null}
     </>
@@ -456,6 +456,8 @@ type ExpenseReceiptLine = {
 type ExpenseReceiptDetail = {
   receipt_uuid: string;
   receipt_number: string;
+  pv_number?: string | null;
+  has_pv?: boolean;
   receipt_date: string | null;
   party_name: string | null;
   payment_description: string | null;
@@ -469,6 +471,14 @@ type ExpenseReceiptDetail = {
   net: number;
   lines: ExpenseReceiptLine[];
 };
+
+/** Dialog / empty-state noun: PV voucher vs company expense without PV. */
+function expenseDialogNoun(receipts: ExpenseReceiptDetail[]): string {
+  if (receipts.length === 0) return "ค่าใช้จ่ายบริษัท";
+  return receipts.some((receipt) => receipt.has_pv || Boolean(receipt.pv_number?.trim()))
+    ? "ใบสำคัญจ่าย"
+    : "ค่าใช้จ่ายบริษัท";
+}
 
 function formatWhen(iso: string | null): string {
   if (!iso) return "";
@@ -536,12 +546,13 @@ export function ExpenseVoucherDialog({
 
   const loading = requestKey !== "" && loadedKey !== requestKey;
   const bill = receipts.find((receipt) => receipt.receipt_uuid === billId) ?? null;
+  const noun = expenseDialogNoun(receipts);
   const title =
     receipts.length === 1
-      ? `ใบสำคัญจ่าย ${receipts[0].receipt_number}`
+      ? `${noun} ${receipts[0].receipt_number}`
       : receipts.length > 1
-        ? `ใบสำคัญจ่าย ${receipts.length} ใบ`
-        : "ใบสำคัญจ่าย";
+        ? `${noun} ${receipts.length} ใบ`
+        : noun;
   const summary =
     receipts.length === 1
       ? [formatWhen(receipts[0].receipt_date), receipts[0].party_name, receipts[0].payment_description]
@@ -569,7 +580,7 @@ export function ExpenseVoucherDialog({
             <DialogDescription className="text-left">
               {loading
                 ? "กำลังโหลด"
-                : [summary, receipts.length > 0 ? "กดเลขที่เอกสารเพื่อดูบิล" : "รายการในใบสำคัญจ่าย"]
+                : [summary, receipts.length > 0 ? "กดเลขที่เอกสารเพื่อดูบิล" : `รายการใน${noun}`]
                     .filter(Boolean)
                     .join(" · ")}
             </DialogDescription>
@@ -584,7 +595,7 @@ export function ExpenseVoucherDialog({
             ) : error ? (
               <p className="py-6 text-sm text-red-600">{error}</p>
             ) : receipts.length === 0 ? (
-              <p className="py-6 text-sm text-muted-foreground">ไม่พบใบสำคัญจ่าย</p>
+              <p className="py-6 text-sm text-muted-foreground">ไม่พบ{noun}</p>
             ) : (
               <ul className="flex flex-col gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 {receipts.map((receipt) => (

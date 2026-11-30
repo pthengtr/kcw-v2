@@ -73,7 +73,7 @@ export async function GET(req: Request) {
   const supabase = createAdminClient();
 
   const receiptSelect =
-    "receipt_uuid,receipt_number,receipt_date,voucher_description,total_amount,discount,vat,withholding,tax_exempt,party:party_uuid(party_name),payment_method:payment_uuid(payment_description)";
+    "receipt_uuid,receipt_number,pv_number,receipt_date,voucher_description,total_amount,discount,vat,withholding,tax_exempt,party:party_uuid(party_name),payment_method:payment_uuid(payment_description)";
 
   const [byUuid, byNumber] = await Promise.all([
     uuidIds.length
@@ -94,6 +94,7 @@ export async function GET(req: Request) {
   type ReceiptRow = {
     receipt_uuid: string;
     receipt_number: string | null;
+    pv_number: string | null;
     receipt_date: string | null;
     voucher_description: string | null;
     total_amount: number | null;
@@ -164,9 +165,12 @@ export async function GET(req: Request) {
         vatRate: num(receipt.vat),
         withholdingRate: num(receipt.withholding),
       });
+      const pvNumber = String(receipt.pv_number ?? "").trim();
       return {
         receipt_uuid: receipt.receipt_uuid,
         receipt_number: String(receipt.receipt_number ?? "").trim(),
+        pv_number: pvNumber || null,
+        has_pv: Boolean(pvNumber),
         receipt_date: dateOnly(receipt.receipt_date),
         party_name: relatedText(receipt.party, "party_name"),
         payment_description: relatedText(receipt.payment_method, "payment_description"),
