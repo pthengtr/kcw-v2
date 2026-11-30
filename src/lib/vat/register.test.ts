@@ -256,7 +256,12 @@ describe("sheet multi-select", () => {
   });
 
   it("toggles chips without marking accounting unused, and clears to empty", () => {
-    expect(toggleVatSheetSelection("ALL", "TD", available)).toEqual(new Set(["TAR", "TAD"]));
+    // From all-selected, first click narrows to that type (visible filter change).
+    expect(toggleVatSheetSelection("ALL", "TD", available)).toEqual(new Set(["TD"]));
+    expect(toggleVatSheetSelection(new Set(["TAR", "TD", "TAD"]), "TD", available)).toEqual(
+      new Set(["TD"])
+    );
+    // Further clicks multi-select add / remove.
     expect(toggleVatSheetSelection(new Set(["TAR"]), "TD", available)).toEqual(
       new Set(["TAR", "TD"])
     );

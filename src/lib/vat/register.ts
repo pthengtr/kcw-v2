@@ -122,12 +122,20 @@ export function pruneVatSheetSelection(
   return next;
 }
 
+/**
+ * Toggle one document-type chip.
+ * From "all selected", the first click narrows to that type so the report
+ * visibly changes (matching the old tab habit); further clicks add/remove.
+ */
 export function toggleVatSheetSelection(
   selection: VatSheetSelection,
   sheet: string,
   available: readonly string[]
 ): VatSheetSelection {
-  const current = selection === "ALL" ? new Set(available) : new Set(selection);
+  if (vatSheetSelectionIsAll(selection, available)) {
+    return new Set([sheet]);
+  }
+  const current = new Set(selection);
   if (current.has(sheet)) current.delete(sheet);
   else current.add(sheet);
   if (vatSheetSelectionIsAll(current, available)) return "ALL";
