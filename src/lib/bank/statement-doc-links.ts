@@ -43,11 +43,15 @@ export function statementSalesBills(row: StatementDocRow): LinkedSalesBill[] | n
   return bills.length > 0 ? bills : null;
 }
 
-/** Receipt or payment voucher numbers. `rvi` rows have no number, so they stay closed. */
+/**
+ * Receipt or payment voucher numbers.
+ * Legacy marketplace matches used `rvi` with an RVI number in matched_ref_id;
+ * those open the same way as `rvmas`. Empty `rvi` refs stay closed.
+ */
 export function statementVoucherNos(row: StatementDocRow): string[] | null {
   if (!linkable(row)) return null;
   const type = refType(row);
-  if (type !== "rvmas" && type !== "pvmas") return null;
+  if (type !== "rvmas" && type !== "pvmas" && type !== "rvi") return null;
   const ids = documentIds(row);
   return ids.length > 0 ? ids : null;
 }

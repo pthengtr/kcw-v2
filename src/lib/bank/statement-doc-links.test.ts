@@ -47,6 +47,13 @@ describe("statement document links", () => {
     expect(
       statementVoucherNo({ ...matched, matched_ref_type: "rvi", matched_ref_id: null })
     ).toBeNull();
+    expect(
+      statementVoucherNos({
+        match_status: "resolved",
+        matched_ref_type: "rvi",
+        matched_ref_id: "",
+      })
+    ).toBeNull();
   });
 
   it("opens receipt and pay vouchers, and a purchase bill", () => {
@@ -63,6 +70,20 @@ describe("statement document links", () => {
         matched_ref_id: "3RV6907-001,3RV6907-002",
       })
     ).toEqual(["3RV6907-001", "3RV6907-002"]);
+    expect(
+      statementVoucherNo({
+        match_status: "resolved",
+        matched_ref_type: "rvi",
+        matched_ref_id: "RVI6911-024",
+      })
+    ).toBe("RVI6911-024");
+    expect(
+      statementVoucherNos({
+        match_status: "resolved",
+        matched_ref_type: "rvi",
+        matched_ref_id: "RVI6911-025",
+      })
+    ).toEqual(["RVI6911-025"]);
     expect(
       statementPurchaseBills({
         ...matched,
