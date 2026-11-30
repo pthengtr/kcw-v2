@@ -1,69 +1,56 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ExpenseReceiptType, UUID } from "@/lib/types/models";
-import { shouldAutoIssueExpensePv } from "@/lib/expense/pv-issue";
-
-type EnsureRow = { receipt_uuid: UUID; pv_number: string | null };
 
 /**
- * Assign permanent PV numbers for receipts that are auto-eligible but still null.
- * Idempotent; skip-type, credit notes, and non-director methods stay null unless
- * already assigned. Does not force-issue special cases.
+ * No-op identity helper.
+ * Auto-issue on voucher list load is retired; numbers are assigned only via
+ * `issueExpensePvNumber`. Kept so search/table call sites stay stable.
  */
 export async function ensureStoredPvNumbers(
-  supabase: SupabaseClient,
+  _supabase: SupabaseClient,
   receipts: ExpenseReceiptType[],
-  skipPaymentUuids?: ReadonlySet<string> | UUID[]
+  ..._rest: unknown[]
 ): Promise<ExpenseReceiptType[]> {
-  let skip: ReadonlySet<string>;
-  if (skipPaymentUuids) {
-    skip = skipPaymentUuids instanceof Set ? skipPaymentUuids : new Set(skipPaymentUuids);
-  } else {
-    const { data: methods } = await supabase
-      .from("payment_method")
-      .select("payment_uuid, voucher_type");
-    skip = new Set(
-      (methods ?? [])
-        .filter((m) => m.voucher_type === "skip")
-        .map((m) => String(m.payment_uuid))
-    );
-  }
-
-  const missing = receipts
-    .filter((r) => shouldAutoIssueExpensePv(r, skip))
-    .map((r) => r.receipt_uuid);
-
-  if (missing.length === 0) return receipts;
-
-  const { data, error } = await supabase.rpc("fn_ensure_expense_pv_numbers", {
-    p_receipt_uuids: missing,
-  });
-
-  if (error) {
-    console.log(error);
-    return receipts;
-  }
-
-  const byId = new Map<string, string>();
-  for (const row of (data ?? []) as EnsureRow[]) {
-    if (row?.receipt_uuid && row?.pv_number) {
-      byId.set(row.receipt_uuid, row.pv_number);
-    }
-  }
-  if (byId.size === 0) return receipts;
-
-  return receipts.map((r) => {
-    const pv = byId.get(r.receipt_uuid);
-    return pv ? { ...r, pv_number: pv } : r;
-  });
+  void _supabase;
+  void _rest;
+  return receipts;
 }
 
 /**
- * Force-issue a PV for a special-case bill (admin). Idempotent when already set.
+ * Manually issue a director-refund PV with an explicit voucher date (default today).
+ * Idempotent when a number already exists.
+ */
+export async function issueExpensePvNumber(
+  supabase: SupabaseClient,
+  receiptUuid: UUID,
+  voucherDate: string
+): Promise<{ pv_number: string | null; error: string | null }> {
+  const { data, error } = await supabase.rpc("fn_issue_expense_pv", {
+    p_receipt_uuid: receiptUuid,
+    p_voucher_date: voucherDate,
+  });
+
+  if (error) {
+    return { pv_number: null, error: error.message };
+  }
+
+  const pv = typeof data === "string" && data ? data : null;
+  return { pv_number: pv, error: pv ? null : "ไม่สามารถออกใบสำคัญจ่ายได้" };
+}
+
+/**
+ * @deprecated Use `issueExpensePvNumber` with an explicit date.
+ * Legacy force path still hits ensure RPC for older callers.
  */
 export async function forceIssueExpensePvNumber(
   supabase: SupabaseClient,
-  receiptUuid: UUID
+  receiptUuid: UUID,
+  voucherDate?: string
 ): Promise<{ pv_number: string | null; error: string | null }> {
+  if (voucherDate) {
+    return issueExpensePvNumber(supabase, receiptUuid, voucherDate);
+  }
+
   const { data, error } = await supabase.rpc("fn_ensure_expense_pv_number", {
     p_receipt_uuid: receiptUuid,
     p_force: true,

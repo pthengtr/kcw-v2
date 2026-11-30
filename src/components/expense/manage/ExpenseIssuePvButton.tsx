@@ -1,13 +1,27 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { createClient } from "@/lib/supabase/client";
 import { FilePlus2 } from "lucide-react";
 import { useContext, useState } from "react";
 import { ExpenseContext, ExpenseContextType } from "../ExpenseProvider";
 import { toast } from "sonner";
-import { canManuallyIssueExpensePv } from "@/lib/expense/pv-issue";
-import { forceIssueExpensePvNumber } from "@/lib/expense/pv-number-api";
+import {
+  canManuallyIssueExpensePv,
+  isPvSeriesAllowed,
+  todayIsoDate,
+} from "@/lib/expense/pv-issue";
+import { issueExpensePvNumber } from "@/lib/expense/pv-number-api";
 import { useParams } from "next/navigation";
 import { UUID } from "@/lib/types/models";
 
@@ -20,36 +34,71 @@ export default function ExpenseIssuePvButton({
   canIssuePv = false,
   size = "sm",
 }: ExpenseIssuePvButtonProps) {
-  const { selectedReceipt, setSelectedReceipt, getExpense, expenseReceipts, setExpenseReceipts } =
-    useContext(ExpenseContext) as ExpenseContextType;
+  const {
+    selectedReceipt,
+    setSelectedReceipt,
+    selectedVoucher,
+    setSelectedVoucher,
+    expenseVouchers,
+    setExpenseVouchers,
+    getExpense,
+    expenseReceipts,
+    setExpenseReceipts,
+  } = useContext(ExpenseContext) as ExpenseContextType;
   const { branch }: { branch: UUID } = useParams();
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [voucherDate, setVoucherDate] = useState(todayIsoDate());
 
-  if (!canIssuePv || !selectedReceipt) return null;
-  if (!canManuallyIssueExpensePv(selectedReceipt)) return null;
+  const target = selectedReceipt ?? selectedVoucher;
+
+  if (!canIssuePv || !target) return null;
+  if (!canManuallyIssueExpensePv(target)) return null;
 
   async function handleIssue() {
-    if (!selectedReceipt) return;
+    if (!target) return;
+    if (!isPvSeriesAllowed(voucherDate)) {
+      toast.error("ออกใบสำคัญจ่ายได้ตั้งแต่ชุด 6911 (พ.ย. 2569) เป็นต้นไป");
+      return;
+    }
+
     setBusy(true);
     try {
       const supabase = createClient();
-      const { pv_number, error } = await forceIssueExpensePvNumber(
+      const { pv_number, error } = await issueExpensePvNumber(
         supabase,
-        selectedReceipt.receipt_uuid
+        target.receipt_uuid,
+        voucherDate
       );
       if (error || !pv_number) {
         toast.error(error ?? "ออกใบสำคัญจ่ายไม่สำเร็จ");
         return;
       }
 
-      const updated = { ...selectedReceipt, pv_number };
-      setSelectedReceipt(updated);
-      setExpenseReceipts(
-        expenseReceipts.map((r) =>
-          r.receipt_uuid === updated.receipt_uuid ? updated : r
-        )
-      );
-      getExpense(branch);
+      const updated = {
+        ...target,
+        pv_number,
+        payment_date: voucherDate,
+        pv_cancelled_at: null,
+      };
+      if (selectedReceipt?.receipt_uuid === updated.receipt_uuid) {
+        setSelectedReceipt(updated);
+        setExpenseReceipts(
+          expenseReceipts.map((r) =>
+            r.receipt_uuid === updated.receipt_uuid ? updated : r
+          )
+        );
+        getExpense(branch);
+      }
+      if (selectedVoucher?.receipt_uuid === updated.receipt_uuid) {
+        setSelectedVoucher(updated);
+        setExpenseVouchers(
+          expenseVouchers.map((r) =>
+            r.receipt_uuid === updated.receipt_uuid ? updated : r
+          )
+        );
+      }
+      setOpen(false);
       toast.success(`ออกใบสำคัญจ่าย ${pv_number} สำเร็จ`);
     } finally {
       setBusy(false);
@@ -57,14 +106,47 @@ export default function ExpenseIssuePvButton({
   }
 
   return (
-    <Button
-      variant="outline"
-      size={size}
-      disabled={busy}
-      onClick={handleIssue}
-      title="ออกใบสำคัญจ่ายสำหรับกรณีพิเศษ"
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setVoucherDate(todayIsoDate());
+      }}
     >
-      <FilePlus2 /> ออกใบสำคัญจ่าย
-    </Button>
+      <DialogTrigger asChild>
+        <Button
+          variant="outline"
+          size={size}
+          title="ออกใบสำคัญจ่ายสำหรับคืนเงินสำรองจ่ายกรรมการ"
+        >
+          <FilePlus2 /> ออกใบสำคัญจ่าย
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>ออกใบสำคัญจ่าย</DialogTitle>
+        </DialogHeader>
+        <div className="grid gap-2 py-2">
+          <Label htmlFor="pv-voucher-date">วันที่ใบสำคัญจ่าย</Label>
+          <Input
+            id="pv-voucher-date"
+            type="date"
+            value={voucherDate}
+            onChange={(e) => setVoucherDate(e.target.value)}
+          />
+          <p className="text-muted-foreground text-xs">
+            ค่าเริ่มต้นคือวันนี้ — แก้ได้ถ้าวันโอนจริงต่างจากวันบิล
+          </p>
+        </div>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+            ยกเลิก
+          </Button>
+          <Button onClick={handleIssue} disabled={busy || !voucherDate}>
+            {busy ? "กำลังออก…" : "ยืนยันออกใบสำคัญ"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

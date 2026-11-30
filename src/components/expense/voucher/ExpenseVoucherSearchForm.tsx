@@ -14,8 +14,6 @@ import { ExpenseContext, ExpenseContextType } from "../ExpenseProvider";
 import { BILL_CYCLE_DATE } from "@/lib/utils";
 import { useParams } from "next/navigation";
 import { UUID } from "@/lib/types/models";
-import { ensureStoredPvNumbers } from "@/lib/expense/pv-number-api";
-
 const searchFormFieldLabel = {
   voucher_month: "สร้างบิลหลังวันที่ 10",
 };
@@ -112,7 +110,7 @@ export default function ExpenseVoucherSearchForm({
     }
 
     if (data) {
-      setExpenseVouchers(await ensureStoredPvNumbers(supabase, data));
+      setExpenseVouchers(data);
     }
     if (count !== null && count !== undefined) setTotalVouchers(count);
   }

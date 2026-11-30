@@ -1,9 +1,12 @@
 import { isDirectorAdvanceRefundPayment } from "@/lib/expense/payment-date";
 
 /**
- * New PV auto-issue policy go-live (1 พ.ย. 2569).
- * Existing `pv_number` values before/through this date stay immutable.
+ * Persistent PV series starts at Buddhist YYMM 6911 (Nov 2569 / Gregorian 2026-11).
+ * Existing numbers before this cutoff stay immutable; new issues are refused.
  */
+export const PV_SERIES_FROM = "6911";
+
+/** @deprecated Use PV_SERIES_FROM; kept for older imports during transition. */
 export const PV_AUTO_ISSUE_FROM = "2026-11-01";
 
 export type PvIssueReceipt = {
@@ -61,9 +64,31 @@ export function parseExpensePaymentDay(
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
 }
 
+/** Local today as `YYYY-MM-DD`. */
+export function todayIsoDate(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 /**
- * PV series month from the real payment date (calendar month — no day-11 cycle).
- * Day-11 cycle applied only to legacy `created_at` keying.
+ * Buddhist YYMM used in PV / 3PV document numbers (calendar month of voucher date).
+ */
+export function buddhistYyMmFromDate(value: Date | string): string {
+  const d = parseExpensePaymentDay(value);
+  if (!d) throw new Error("Invalid date for PV series month");
+  const yy = String((d.getFullYear() + 543) % 100).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  return `${yy}${mm}`;
+}
+
+export function isPvSeriesAllowed(voucherDate: Date | string): boolean {
+  return buddhistYyMmFromDate(voucherDate) >= PV_SERIES_FROM;
+}
+
+/**
+ * PV series month from the real payment / voucher date (calendar month — no day-11 cycle).
  */
 export function voucherMonthFromPaymentDate(paymentDate: Date | string): {
   year: number;
@@ -75,38 +100,34 @@ export function voucherMonthFromPaymentDate(paymentDate: Date | string): {
 }
 
 /**
- * Auto-issue PV only for director advance refunds with a real payment date.
- * Credit notes, skip methods, and bills that already have a PV never auto-issue.
- * Other payment methods need the manual "ออกใบสำคัญจ่าย" path.
+ * Auto-issue is retired — ops must click ออกใบสำคัญจ่าย.
+ * Kept as a pure false helper so older call sites fail closed.
  */
 export function shouldAutoIssueExpensePv(
-  receipt: PvIssueReceipt,
-  skipPaymentUuids?: ReadonlySet<string>
+  ..._args: unknown[]
 ): boolean {
-  // Any stored number (active or cancelled) blocks a new assignment.
-  if (receipt.pv_number) return false;
-  if (receipt.doc_type === "CREDIT_NOTE") return false;
+  void _args;
+  return false;
+}
 
-  const voucherType = receipt.payment_method?.voucher_type;
-  if (voucherType === "skip") return false;
-
-  const paymentUuid = receipt.payment_uuid ? String(receipt.payment_uuid) : "";
-  if (paymentUuid && skipPaymentUuids?.has(paymentUuid)) return false;
-
-  if (!hasExpensePaymentDate(receipt.payment_date)) return false;
-
+export function isDirectorExpensePvReceipt(receipt: PvIssueReceipt): boolean {
   return isDirectorAdvanceRefundPayment({
     payment_description: receipt.payment_method?.payment_description ?? "",
   });
 }
 
 /**
- * Manual special-case PV on the bill detail page.
- * Requires a real payment date; blocks credit notes and existing PV numbers.
+ * Manual PV for director advance refunds only.
+ * Date is chosen at issue time (default today); not required on the bill beforehand.
  */
 export function canManuallyIssueExpensePv(receipt: PvIssueReceipt): boolean {
-  // Block when a PV already exists — including soft-cancelled (no reuse / no dup).
   if (receipt.pv_number) return false;
   if (receipt.doc_type === "CREDIT_NOTE") return false;
-  return hasExpensePaymentDate(receipt.payment_date);
+  if (receipt.payment_method?.voucher_type === "skip") return false;
+  return isDirectorExpensePvReceipt(receipt);
+}
+
+/** Print only for director refunds that already have an active PV. */
+export function canPrintExpensePv(receipt: PvIssueReceipt): boolean {
+  return isDirectorExpensePvReceipt(receipt) && hasActiveExpensePv(receipt);
 }

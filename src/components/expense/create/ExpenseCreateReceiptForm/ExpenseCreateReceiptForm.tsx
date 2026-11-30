@@ -357,6 +357,8 @@ export default function ExpenseCreateReceiptForm({
           : null;
 
       if (receiptUuid) {
+        // payment_date is informational for non-director methods.
+        // Director-refund PVs are issued manually (ops picks the transfer date).
         const { error: paymentDateError } = await supabase
           .from("expense_receipt")
           .update({ payment_date: paymentDate })
@@ -365,16 +367,6 @@ export default function ExpenseCreateReceiptForm({
         if (paymentDateError) {
           toast.error(paymentDateError.message);
           return;
-        }
-
-        // Auto PV: director advance refund + payment_date only (RPC no-op otherwise).
-        // Idempotent when pv_number already set.
-        const { error: pvError } = await supabase.rpc(
-          "fn_ensure_expense_pv_number",
-          { p_receipt_uuid: receiptUuid, p_force: false }
-        );
-        if (pvError) {
-          console.log(pvError);
         }
       }
 

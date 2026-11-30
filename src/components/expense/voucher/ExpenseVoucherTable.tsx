@@ -15,12 +15,15 @@ import {
   expenseVoucherColumn,
 } from "./ExpenseVoucherColumn";
 import { createClient } from "@/lib/supabase/client";
-import { ensureStoredPvNumbers } from "@/lib/expense/pv-number-api";
-import { hasActiveExpensePv } from "@/lib/expense/pv-issue";
+import {
+  canPrintExpensePv,
+  hasCancelledExpensePv,
+} from "@/lib/expense/pv-issue";
 import { BILL_CYCLE_DATE, getMonthBasedOn10th } from "@/lib/utils";
 import ExpenseVoucherSearchForm from "./ExpenseVoucherSearchForm";
 import ExpenseVoucherPrintDialog from "./ExpenseVoucherPrintDialog";
 import ExpenseUpdateReceiptButton from "../manage/ExpenseUpdateReceiptButton";
+import ExpenseIssuePvButton from "../manage/ExpenseIssuePvButton";
 import CommonImageManagerDialog from "@/components/common/CommonImageManagerDialog";
 import { Button } from "@/components/ui/button";
 import { ImageIcon } from "lucide-react";
@@ -46,7 +49,6 @@ export default function ExpenseVoucherTable({
 
   const { branch }: { branch: UUID } = useParams();
 
-  // const [groupVoucher, setGroupVoucher] = useState<UUID[]>([]);
   const [skipVoucher, setSkipVoucher] = useState<UUID[]>([]);
 
   const supabase = createClient();
@@ -92,12 +94,11 @@ export default function ExpenseVoucherTable({
       }
 
       if (data) {
-        const withPv = await ensureStoredPvNumbers(supabase, data, skipVoucher);
-        setExpenseVouchers(withPv);
+        setExpenseVouchers(data);
       }
       if (count !== null && count !== undefined) setTotalVouchers(count);
     },
-    [setExpenseVouchers, setTotalVouchers, skipVoucher, supabase]
+    [setExpenseVouchers, setTotalVouchers, supabase]
   );
 
   const getPayment = useCallback(
@@ -136,13 +137,11 @@ export default function ExpenseVoucherTable({
     getVouchers(branch);
   }, [branch, getVouchers, paymentLoaded]);
 
-  const currentDate = getMonthBasedOn10th();
-
   const newVouchers = expenseVouchers
     .filter(
       (voucher) =>
-        hasActiveExpensePv(voucher) &&
-        !skipVoucher.includes(voucher.payment_uuid)
+        !skipVoucher.includes(voucher.payment_uuid) &&
+        !hasCancelledExpensePv(voucher)
     )
     .map((obj) => {
       const taxOnly =
@@ -153,12 +152,9 @@ export default function ExpenseVoucherTable({
       const totalNet =
         obj.total_amount - obj.discount + taxOnly - withholdingOnly;
 
-      // decide voucher_date: explicit payment_date, else special method, else bill date
       const voucher_date = obj.payment_date
         ? new Date(obj.payment_date)
-        : obj.payment_uuid === "e98a3376-9b5d-40f1-89be-298d5b99fcef"
-          ? new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0) // last day of month
-          : new Date(obj.receipt_date);
+        : new Date(obj.receipt_date);
 
       return {
         ...obj,
@@ -169,7 +165,17 @@ export default function ExpenseVoucherTable({
       };
     });
 
-  newVouchers.sort((a, b) => a.voucherId.localeCompare(b.voucherId));
+  newVouchers.sort((a, b) => {
+    const aId = a.voucherId || "\uffff";
+    const bId = b.voucherId || "\uffff";
+    const byId = aId.localeCompare(bId);
+    if (byId !== 0) return byId;
+    return String(a.receipt_number).localeCompare(String(b.receipt_number));
+  });
+
+  const canPrint = selectedVoucher
+    ? canPrintExpensePv(selectedVoucher)
+    : false;
 
   return (
     <div className="h-full">
@@ -219,10 +225,12 @@ export default function ExpenseVoucherTable({
                       </Button>
                     }
                   />
+                  <ExpenseIssuePvButton canIssuePv size="sm" />
                   <ExpenseVoucherPrintDialog
                     extendedVouchers={
                       newVouchers as ExtendedExpenseReceiptType[]
                     }
+                    disabled={!canPrint}
                   />
                 </>
               )}
