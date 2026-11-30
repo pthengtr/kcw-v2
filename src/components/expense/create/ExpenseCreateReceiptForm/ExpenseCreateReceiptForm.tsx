@@ -349,7 +349,7 @@ export default function ExpenseCreateReceiptForm({
     console.log(dataRpc);
     if (dataRpc) {
       const receiptUuid = update ? selectedReceipt?.receipt_uuid : dataRpc;
-      // payment_date drives PV series month; auto-issue only for director refunds.
+      // payment_date is optional metadata; director PVs are issued manually later.
       const paymentDateRaw = formData.get("payment_date");
       const paymentDate =
         typeof paymentDateRaw === "string" && paymentDateRaw
