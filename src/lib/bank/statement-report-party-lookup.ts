@@ -144,32 +144,52 @@ function relatedText(
   return String(row?.[key] ?? "").trim();
 }
 
+function indexExpenseReceipt(
+  map: Map<string, NameBill>,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  row: any,
+  itemsByReceipt: Map<string, string[]>,
+): void {
+  const id = String(row.receipt_uuid ?? "").trim();
+  if (!id) return;
+  const name = normalizePartyDisplayName(relatedText(row.party, "party_name"));
+  const pvNumber = String(row.pv_number ?? "").trim();
+  const receiptNumber = String(row.receipt_number ?? "").trim();
+  const bill = String(pvNumber || receiptNumber || "").trim();
+  const items = itemsByReceipt.get(id) ?? [];
+  const voucher = String(row.voucher_description ?? "").trim();
+  const hit: NameBill = {
+    name,
+    bill,
+    date: "",
+    payment: relatedText(row.payment_method, "payment_description"),
+    item: items.join(", ") || voucher,
+    hasPv: Boolean(pvNumber),
+  };
+  map.set(id, hit);
+  // Legacy matched_ref_id sometimes stored receipt_number / pv_number.
+  if (receiptNumber) map.set(receiptNumber, hit);
+  if (pvNumber) map.set(pvNumber, hit);
+}
+
 async function lookupExpenseReceipts(
   admin: StatementLabelAdmin,
   uuids: string[],
+  documentNos: string[] = [],
 ): Promise<Map<string, NameBill>> {
   const map = new Map<string, NameBill>();
   const itemsByReceipt = new Map<string, string[]>();
-  for (const batch of chunk(uuids, 200)) {
-    const [{ data, error }, entries] = await Promise.all([
-      admin
-        .from("expense_receipt")
-        .select(
-          "receipt_uuid,receipt_number,pv_number,voucher_description,party:party_uuid(party_name),payment_method:payment_uuid(payment_description)",
-        )
-        .in("receipt_uuid", batch),
-      admin
+
+  const loadEntries = async (receiptIds: string[]) => {
+    for (const batch of chunk(receiptIds, 200)) {
+      const entries = await admin
         .from("expense_entry")
         .select("receipt_uuid,expense_item(item_name)")
-        .in("receipt_uuid", batch),
-    ]);
-    if (error) {
-      console.error("expense_receipt lookup failed", error.message);
-      continue;
-    }
-    if (entries.error) {
-      console.error("expense_entry lookup failed", entries.error.message);
-    } else {
+        .in("receipt_uuid", batch);
+      if (entries.error) {
+        console.error("expense_entry lookup failed", entries.error.message);
+        continue;
+      }
       for (const entry of entries.data ?? []) {
         const id = String(entry.receipt_uuid ?? "").trim();
         const item = relatedText(entry.expense_item, "item_name");
@@ -179,24 +199,64 @@ async function lookupExpenseReceipts(
         itemsByReceipt.set(id, list);
       }
     }
+  };
+
+  for (const batch of chunk(uuids, 200)) {
+    const { data, error } = await admin
+      .from("expense_receipt")
+      .select(
+        "receipt_uuid,receipt_number,pv_number,voucher_description,party:party_uuid(party_name),payment_method:payment_uuid(payment_description)",
+      )
+      .in("receipt_uuid", batch);
+    if (error) {
+      console.error("expense_receipt lookup failed", error.message);
+      continue;
+    }
+    const receiptIds = (data ?? [])
+      .map((row) => String(row.receipt_uuid ?? "").trim())
+      .filter(Boolean);
+    await loadEntries(receiptIds);
     for (const row of data ?? []) {
-      const id = String(row.receipt_uuid ?? "").trim();
-      if (!id) continue;
-      const name = normalizePartyDisplayName(relatedText(row.party, "party_name"));
-      const pvNumber = String(row.pv_number ?? "").trim();
-      const bill = String(pvNumber || row.receipt_number || "").trim();
-      const items = itemsByReceipt.get(id) ?? [];
-      const voucher = String(row.voucher_description ?? "").trim();
-      map.set(id, {
-        name,
-        bill,
-        date: "",
-        payment: relatedText(row.payment_method, "payment_description"),
-        item: items.join(", ") || voucher,
-        hasPv: Boolean(pvNumber),
-      });
+      indexExpenseReceipt(map, row, itemsByReceipt);
     }
   }
+
+  for (const batch of chunk(documentNos, 200)) {
+    const [{ data: byNumber, error: numberError }, { data: byPv, error: pvError }] =
+      await Promise.all([
+        admin
+          .from("expense_receipt")
+          .select(
+            "receipt_uuid,receipt_number,pv_number,voucher_description,party:party_uuid(party_name),payment_method:payment_uuid(payment_description)",
+          )
+          .in("receipt_number", batch),
+        admin
+          .from("expense_receipt")
+          .select(
+            "receipt_uuid,receipt_number,pv_number,voucher_description,party:party_uuid(party_name),payment_method:payment_uuid(payment_description)",
+          )
+          .in("pv_number", batch),
+      ]);
+    if (numberError) {
+      console.error("expense_receipt number lookup failed", numberError.message);
+    }
+    if (pvError) {
+      console.error("expense_receipt pv_number lookup failed", pvError.message);
+    }
+    const rows = [...(byNumber ?? []), ...(byPv ?? [])];
+    const receiptIds = [
+      ...new Set(
+        rows
+          .map((row) => String(row.receipt_uuid ?? "").trim())
+          .filter((id) => id && !itemsByReceipt.has(id)),
+      ),
+    ];
+    await loadEntries(receiptIds);
+    for (const row of rows) {
+      indexExpenseReceipt(map, row, itemsByReceipt);
+    }
+  }
+
   return map;
 }
 
@@ -237,15 +297,21 @@ function expenseReimbursementLabel(
   return { payment: payments.join(", "), label: segments.join(", ") };
 }
 
-function collectIdsByType(
-  rows: StatementLineRow[],
-): Record<string, Set<string>> {
-  const buckets: Record<string, Set<string>> = {
-    rvmas: new Set(),
-    pvmas: new Set(),
-    pimas: new Set(),
-    sales: new Set(),
-    expense: new Set(),
+function collectIdsByType(rows: StatementLineRow[]): {
+  rvmas: Set<string>;
+  pvmas: Set<string>;
+  pimas: Set<string>;
+  sales: Set<string>;
+  expenseUuids: Set<string>;
+  expenseDocs: Set<string>;
+} {
+  const buckets = {
+    rvmas: new Set<string>(),
+    pvmas: new Set<string>(),
+    pimas: new Set<string>(),
+    sales: new Set<string>(),
+    expenseUuids: new Set<string>(),
+    expenseDocs: new Set<string>(),
   };
 
   for (const row of rows) {
@@ -268,7 +334,8 @@ function collectIdsByType(
       for (const id of ids) buckets.sales.add(id);
     } else if (t === "expense_pv") {
       for (const id of ids) {
-        if (UUID_RE.test(id)) buckets.expense.add(id);
+        if (UUID_RE.test(id)) buckets.expenseUuids.add(id);
+        else if (isDocumentBillToken(id)) buckets.expenseDocs.add(id);
       }
     }
   }
@@ -352,7 +419,11 @@ export async function attachMatchedPartyAndBills(
       [...buckets.sales],
       "BILLDATE",
     ),
-    lookupExpenseReceipts(admin, [...buckets.expense]),
+    lookupExpenseReceipts(
+      admin,
+      [...buckets.expenseUuids],
+      [...buckets.expenseDocs],
+    ),
   ]);
 
   return rows.map((row) => {

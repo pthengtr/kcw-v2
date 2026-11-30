@@ -477,6 +477,7 @@ describe("bank statement report columns", () => {
                   {
                     receipt_uuid: receiptId,
                     receipt_number: "IV0000090086",
+                    pv_number: null,
                     voucher_description: "เติมน้ำมันรถส่งของ ผฉ.1929 ระยอง",
                     party: {
                       party_name: "สหกรณ์นิคมชุมเเสงจันทร์ จำกัด (สำนักงานใหญ่)",
@@ -529,9 +530,61 @@ describe("bank statement report columns", () => {
     expect(row.matched_expense_label).toBe(
       "สหกรณ์นิคมชุมเเสงจันทร์ จำกัด ค่าน้ำมัน",
     );
+    expect(row.matched_expense_has_pv).toBe(false);
+    expect(formatReportRemark(row)).toBe("ค่าใช้จ่ายบริษัท");
     expect(resolveDescriptionColumn(row)).toBe(
       "คืนเงินสำรองจ่ายนฤมล / สหกรณ์นิคมชุมเเสงจันทร์ จำกัด ค่าน้ำมัน",
     );
+  });
+
+  it("resolves legacy expense_pv receipt_number refs for no-PV report labels", async () => {
+    const receiptId = "e8598b61-65db-45c5-a3b3-b5f62df15045";
+    const admin = {
+      schema: () => ({
+        from: () => ({
+          select: () => ({
+            in: () => Promise.resolve({ data: [], error: null }),
+          }),
+        }),
+      }),
+      from: (table: string) => ({
+        select: () => ({
+          in: () => {
+            if (table === "expense_receipt") {
+              return Promise.resolve({
+                data: [
+                  {
+                    receipt_uuid: receiptId,
+                    receipt_number: "100512",
+                    pv_number: null,
+                    voucher_description: "เติมน้ำมันรถส่งของ กษ.8118 ระยอง",
+                    party: { party_name: "บริษัท ปตท.น้ำมันและการค้าปลีก จำกัด" },
+                    payment_method: {
+                      payment_description: "คืนเงินสำรองจ่ายกรรมการ",
+                    },
+                  },
+                ],
+                error: null,
+              });
+            }
+            return Promise.resolve({ data: [], error: null });
+          },
+        }),
+      }),
+    };
+
+    const [row] = await attachMatchedPartyAndBills(admin, [
+      baseRow({
+        match_status: "matched",
+        match_reason: "ใบสำคัญจ่าย PV (ตรงยอด)",
+        matched_ref_type: "expense_pv",
+        matched_ref_id: "100512",
+      }),
+    ]);
+
+    expect(row.matched_expense_has_pv).toBe(false);
+    expect(row.matched_bill_nos).toBe("100512");
+    expect(formatReportRemark(row)).toBe("ค่าใช้จ่ายบริษัท");
   });
 
   it("enriches the example RC6908-003 row into the simplified layout", () => {
