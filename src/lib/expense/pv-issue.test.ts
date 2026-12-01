@@ -244,39 +244,37 @@ describe("canPrintExpensePv", () => {
 });
 
 describe("isShownOnExpenseVoucherList", () => {
-  it("keeps skip methods hidden until a PV exists, and hides cancelled numbers", () => {
+  it("shows every payment method, including skip, until a PV is cancelled", () => {
     expect(
-      isShownOnExpenseVoucherList(
-        { payment_method: { voucher_type: "skip" } },
-        true
-      )
-    ).toBe(false);
-    expect(
-      isShownOnExpenseVoucherList(
-        {
-          payment_method: { voucher_type: "individual" },
-          pv_number: null,
-        },
-        false
-      )
+      isShownOnExpenseVoucherList({
+        payment_method: { voucher_type: "skip" },
+      })
     ).toBe(true);
     expect(
-      isShownOnExpenseVoucherList(
-        {
-          payment_method: { voucher_type: "skip" },
-          pv_number: "PV6911003",
-        },
-        true
-      )
+      isShownOnExpenseVoucherList({
+        payment_method: { voucher_type: "individual" },
+        pv_number: null,
+      })
     ).toBe(true);
     expect(
-      isShownOnExpenseVoucherList(
-        {
-          pv_number: "PV6911001",
-          pv_cancelled_at: "2026-11-29T00:00:00Z",
+      isShownOnExpenseVoucherList({
+        payment_method: {
+          payment_description: "เงินสด",
+          voucher_type: "individual",
         },
-        false
-      )
+      })
+    ).toBe(true);
+    expect(
+      isShownOnExpenseVoucherList({
+        payment_method: { voucher_type: "skip" },
+        pv_number: "PV6911003",
+      })
+    ).toBe(true);
+    expect(
+      isShownOnExpenseVoucherList({
+        pv_number: "PV6911001",
+        pv_cancelled_at: "2026-11-29T00:00:00Z",
+      })
     ).toBe(false);
   });
 });
