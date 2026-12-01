@@ -1,5 +1,3 @@
-import { isDirectorAdvanceRefundPayment } from "@/lib/expense/payment-date";
-
 /**
  * Persistent PV series starts at Buddhist YYMM 6911 (Nov 2569 / Gregorian 2026-11).
  * Existing numbers before this cutoff stay immutable; new issues are refused.
@@ -156,24 +154,34 @@ export function shouldAutoIssueExpensePv(
   return false;
 }
 
-export function isDirectorExpensePvReceipt(receipt: PvIssueReceipt): boolean {
-  return isDirectorAdvanceRefundPayment({
-    payment_description: receipt.payment_method?.payment_description ?? "",
-  });
-}
-
 /**
- * Manual PV for director advance refunds only.
+ * Manual PV for any payment method.
+ * Ops still choose to issue; nothing is assigned automatically.
  * Date is chosen at issue time and defaults to the bill payment date.
+ * An existing number (including a soft-cancelled one) blocks a second issue.
  */
 export function canManuallyIssueExpensePv(receipt: PvIssueReceipt): boolean {
   if (receipt.pv_number) return false;
   if (receipt.doc_type === "CREDIT_NOTE") return false;
-  if (receipt.payment_method?.voucher_type === "skip") return false;
-  return isDirectorExpensePvReceipt(receipt);
+  return true;
 }
 
-/** Print only for director refunds that already have an active PV. */
+/** Print when an active PV number is already stored, whatever the payment method. */
 export function canPrintExpensePv(receipt: PvIssueReceipt): boolean {
-  return isDirectorExpensePvReceipt(receipt) && hasActiveExpensePv(receipt);
+  return hasActiveExpensePv(receipt);
+}
+
+/**
+ * Voucher-list row.
+ * Methods flagged `voucher_type=skip` stay off the list until someone issues a PV,
+ * so salary / online-fee bills do not appear among existing documents.
+ * Soft-cancelled numbers stay hidden.
+ */
+export function isShownOnExpenseVoucherList(
+  receipt: PvIssueReceipt,
+  skipPayment: boolean
+): boolean {
+  if (hasCancelledExpensePv(receipt)) return false;
+  if (skipPayment && !hasActiveExpensePv(receipt)) return false;
+  return true;
 }

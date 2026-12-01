@@ -130,7 +130,7 @@ export default function ExpenseIssuePvButton({
         <Button
           variant="outline"
           size={size}
-          title="ออกใบสำคัญจ่ายสำหรับคืนเงินสำรองจ่ายกรรมการ"
+          title="ออกใบสำคัญจ่าย — เลือกเองได้ทุกวิธีการชำระ"
         >
           <FilePlus2 /> ออกใบสำคัญจ่าย
         </Button>

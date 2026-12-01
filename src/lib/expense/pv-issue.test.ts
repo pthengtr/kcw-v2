@@ -8,6 +8,7 @@ import {
   hasCancelledExpensePv,
   hasExpensePaymentDate,
   isPvSeriesAllowed,
+  isShownOnExpenseVoucherList,
   shouldAutoIssueExpensePv,
   defaultExpenseVoucherDate,
   displayedExpensePaymentDay,
@@ -148,38 +149,57 @@ describe("canManuallyIssueExpensePv", () => {
     payment_description: "เงินสด",
     voucher_type: "individual",
   };
+  const salary = {
+    payment_description: "กรุงไทย xxxxxx6184 - เงินเดือน",
+    voucher_type: "skip",
+  };
 
-  it("allows director refunds without a PV even when payment_date is empty", () => {
+  it("allows any payment method without a PV, including when payment_date is empty", () => {
     expect(
       canManuallyIssueExpensePv({
         payment_method: director,
         payment_date: null,
       })
     ).toBe(true);
-  });
-
-  it("blocks other methods, existing PV, credit notes, skip", () => {
     expect(
       canManuallyIssueExpensePv({
         payment_method: cash,
         payment_date: "2026-11-05",
       })
-    ).toBe(false);
+    ).toBe(true);
     expect(
       canManuallyIssueExpensePv({
-        payment_method: director,
+        payment_method: salary,
+      })
+    ).toBe(true);
+    expect(
+      canManuallyIssueExpensePv({
+        payment_method: {
+          payment_description: "กสิกร xxxxxx4759",
+          voucher_type: "individual",
+        },
+      })
+    ).toBe(true);
+  });
+
+  it("blocks a second issue and credit notes", () => {
+    expect(
+      canManuallyIssueExpensePv({
+        payment_method: cash,
         pv_number: "PV6911001",
       })
     ).toBe(false);
     expect(
       canManuallyIssueExpensePv({
         payment_method: director,
-        doc_type: "CREDIT_NOTE",
+        pv_number: "PV6911001",
+        pv_cancelled_at: "2026-11-29T00:00:00Z",
       })
     ).toBe(false);
     expect(
       canManuallyIssueExpensePv({
-        payment_method: { ...director, voucher_type: "skip" },
+        payment_method: director,
+        doc_type: "CREDIT_NOTE",
       })
     ).toBe(false);
   });
@@ -191,7 +211,7 @@ describe("canPrintExpensePv", () => {
     voucher_type: "group",
   };
 
-  it("allows print only for director with active PV", () => {
+  it("allows print for any method with an active PV", () => {
     expect(
       canPrintExpensePv({
         payment_method: director,
@@ -212,13 +232,51 @@ describe("canPrintExpensePv", () => {
         },
         pv_number: "PV6911002",
       })
-    ).toBe(false);
+    ).toBe(true);
     expect(
       canPrintExpensePv({
         payment_method: director,
         pv_number: "PV6911001",
         pv_cancelled_at: "2026-11-29T00:00:00Z",
       })
+    ).toBe(false);
+  });
+});
+
+describe("isShownOnExpenseVoucherList", () => {
+  it("keeps skip methods hidden until a PV exists, and hides cancelled numbers", () => {
+    expect(
+      isShownOnExpenseVoucherList(
+        { payment_method: { voucher_type: "skip" } },
+        true
+      )
+    ).toBe(false);
+    expect(
+      isShownOnExpenseVoucherList(
+        {
+          payment_method: { voucher_type: "individual" },
+          pv_number: null,
+        },
+        false
+      )
+    ).toBe(true);
+    expect(
+      isShownOnExpenseVoucherList(
+        {
+          payment_method: { voucher_type: "skip" },
+          pv_number: "PV6911003",
+        },
+        true
+      )
+    ).toBe(true);
+    expect(
+      isShownOnExpenseVoucherList(
+        {
+          pv_number: "PV6911001",
+          pv_cancelled_at: "2026-11-29T00:00:00Z",
+        },
+        false
+      )
     ).toBe(false);
   });
 });
