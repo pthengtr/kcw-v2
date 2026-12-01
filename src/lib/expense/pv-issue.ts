@@ -86,14 +86,36 @@ export function expenseIsoDay(
 }
 
 /**
+ * Calendar day the voucher list shows as วันที่ชำระ.
+ * `payment_date` when set; otherwise the bill date (`receipt_date`), which is
+ * what the table already displays in that column.
+ */
+export function displayedExpensePaymentDay(
+  paymentDate: string | Date | null | undefined,
+  receiptDate?: string | Date | null
+): string | null {
+  if (paymentDate) {
+    const paid = expenseIsoDay(paymentDate);
+    if (paid) return paid;
+  }
+  if (receiptDate) {
+    const bill = expenseIsoDay(receiptDate);
+    if (bill) return bill;
+  }
+  return null;
+}
+
+/**
  * Default วันที่ใบสำคัญจ่าย when issuing a PV.
- * Uses the bill's วันที่ชำระ; falls back to today only when that date is empty.
+ * Uses the date shown as วันที่ชำระ (payment date, else bill date).
+ * Falls back to today only when both are empty.
  */
 export function defaultExpenseVoucherDate(
   paymentDate: string | Date | null | undefined,
-  now = new Date()
+  now = new Date(),
+  receiptDate?: string | Date | null
 ): string {
-  return expenseIsoDay(paymentDate) ?? todayIsoDate(now);
+  return displayedExpensePaymentDay(paymentDate, receiptDate) ?? todayIsoDate(now);
 }
 
 /**

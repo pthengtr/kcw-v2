@@ -225,7 +225,11 @@ export default function ExpenseVoucherTable({
                       </Button>
                     }
                   />
-                  <ExpenseIssuePvButton canIssuePv size="sm" />
+                  <ExpenseIssuePvButton
+                    canIssuePv
+                    size="sm"
+                    receipt={selectedVoucher}
+                  />
                   <ExpenseVoucherPrintDialog
                     extendedVouchers={
                       newVouchers as ExtendedExpenseReceiptType[]

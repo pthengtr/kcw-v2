@@ -10,6 +10,7 @@ import {
   isPvSeriesAllowed,
   shouldAutoIssueExpensePv,
   defaultExpenseVoucherDate,
+  displayedExpensePaymentDay,
   todayIsoDate,
   voucherMonthFromPaymentDate,
 } from "./pv-issue";
@@ -61,11 +62,33 @@ describe("defaultExpenseVoucherDate", () => {
     );
   });
 
-  it("falls back to today when the payment date is empty", () => {
+  it("uses the bill date shown in the table when payment_date is empty", () => {
+    expect(
+      defaultExpenseVoucherDate(null, today, "2026-11-22 08:24:00")
+    ).toBe("2026-11-22");
+    expect(
+      defaultExpenseVoucherDate(null, today, "2026-11-21T08:24:00")
+    ).toBe("2026-11-21");
+    expect(
+      defaultExpenseVoucherDate(undefined, today, new Date(2026, 10, 22, 8, 24))
+    ).toBe("2026-11-22");
+    expect(displayedExpensePaymentDay(null, "2026-11-22 08:24:00")).toBe(
+      "2026-11-22"
+    );
+  });
+
+  it("prefers an explicit payment date over the bill date", () => {
+    expect(
+      defaultExpenseVoucherDate("2026-11-05", today, "2026-11-22 08:24:00")
+    ).toBe("2026-11-05");
+  });
+
+  it("falls back to today when both dates are empty", () => {
     expect(defaultExpenseVoucherDate(null, today)).toBe("2026-12-01");
-    expect(defaultExpenseVoucherDate(undefined, today)).toBe("2026-12-01");
-    expect(defaultExpenseVoucherDate("", today)).toBe("2026-12-01");
+    expect(defaultExpenseVoucherDate(undefined, today, null)).toBe("2026-12-01");
+    expect(defaultExpenseVoucherDate("", today, "")).toBe("2026-12-01");
     expect(defaultExpenseVoucherDate("not-a-date", today)).toBe("2026-12-01");
+    expect(displayedExpensePaymentDay(null, null)).toBeNull();
   });
 });
 

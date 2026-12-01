@@ -19,21 +19,24 @@ import { toast } from "sonner";
 import {
   canManuallyIssueExpensePv,
   defaultExpenseVoucherDate,
-  hasExpensePaymentDate,
+  displayedExpensePaymentDay,
   isPvSeriesAllowed,
 } from "@/lib/expense/pv-issue";
 import { issueExpensePvNumber } from "@/lib/expense/pv-number-api";
 import { useParams } from "next/navigation";
-import { UUID } from "@/lib/types/models";
+import { ExpenseReceiptType, UUID } from "@/lib/types/models";
 
 type ExpenseIssuePvButtonProps = {
   canIssuePv?: boolean;
   size?: "default" | "sm" | "lg" | "icon" | null | undefined;
+  /** Selected table row. The voucher list passes this so the dialog uses that bill. */
+  receipt?: ExpenseReceiptType | null;
 };
 
 export default function ExpenseIssuePvButton({
   canIssuePv = false,
   size = "sm",
+  receipt,
 }: ExpenseIssuePvButtonProps) {
   const {
     selectedReceipt,
@@ -47,11 +50,11 @@ export default function ExpenseIssuePvButton({
     setExpenseReceipts,
   } = useContext(ExpenseContext) as ExpenseContextType;
   const { branch }: { branch: UUID } = useParams();
-  const target = selectedReceipt ?? selectedVoucher;
+  const target = receipt ?? selectedReceipt ?? selectedVoucher;
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [voucherDate, setVoucherDate] = useState(() =>
-    defaultExpenseVoucherDate(target?.payment_date)
+    defaultExpenseVoucherDate(target?.payment_date, new Date(), target?.receipt_date)
   );
 
   if (!canIssuePv || !target) return null;
@@ -113,7 +116,13 @@ export default function ExpenseIssuePvButton({
       onOpenChange={(next) => {
         setOpen(next);
         if (next) {
-          setVoucherDate(defaultExpenseVoucherDate(target?.payment_date));
+          setVoucherDate(
+            defaultExpenseVoucherDate(
+              target?.payment_date,
+              new Date(),
+              target?.receipt_date
+            )
+          );
         }
       }}
     >
@@ -139,7 +148,7 @@ export default function ExpenseIssuePvButton({
             onChange={(e) => setVoucherDate(e.target.value)}
           />
           <p className="text-muted-foreground text-xs">
-            {hasExpensePaymentDate(target.payment_date)
+            {displayedExpensePaymentDay(target.payment_date, target.receipt_date)
               ? "ค่าเริ่มต้นคือวันที่ชำระ — แก้ได้ถ้าวันในใบสำคัญต่างจากวันชำระ"
               : "ยังไม่มีวันที่ชำระ — ค่าเริ่มต้นคือวันนี้ แก้ได้ก่อนยืนยัน"}
           </p>
