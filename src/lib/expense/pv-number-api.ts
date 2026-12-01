@@ -17,9 +17,9 @@ export async function ensureStoredPvNumbers(
 }
 
 /**
- * Manually issue a director-refund PV with an explicit voucher date.
+ * Manually issue a PV for any payment method, with an explicit voucher date.
  * The issue dialog defaults that date to the bill payment date.
- * Idempotent when a number already exists.
+ * Idempotent when a number already exists (including soft-cancelled).
  */
 export async function issueExpensePvNumber(
   supabase: SupabaseClient,
