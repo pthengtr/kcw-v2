@@ -173,15 +173,9 @@ export function canPrintExpensePv(receipt: PvIssueReceipt): boolean {
 
 /**
  * Voucher-list row.
- * Methods flagged `voucher_type=skip` stay off the list until someone issues a PV,
- * so salary / online-fee bills do not appear among existing documents.
- * Soft-cancelled numbers stay hidden.
+ * Every payment method stays selectable so ops can manually issue a PV.
+ * Soft-cancelled numbers stay hidden and are not reissued.
  */
-export function isShownOnExpenseVoucherList(
-  receipt: PvIssueReceipt,
-  skipPayment: boolean
-): boolean {
-  if (hasCancelledExpensePv(receipt)) return false;
-  if (skipPayment && !hasActiveExpensePv(receipt)) return false;
-  return true;
+export function isShownOnExpenseVoucherList(receipt: PvIssueReceipt): boolean {
+  return !hasCancelledExpensePv(receipt);
 }

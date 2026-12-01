@@ -1,15 +1,11 @@
 "use client";
 
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect } from "react";
 import { ExpenseContext, ExpenseContextType } from "../ExpenseProvider";
 import { useParams } from "next/navigation";
 import { DataTable } from "@/components/common/DataTable";
 
-import {
-  ExtendedExpenseReceiptType,
-  PaymentMethodType,
-  UUID,
-} from "@/lib/types/models";
+import { ExtendedExpenseReceiptType, UUID } from "@/lib/types/models";
 import {
   defaultExpenseVoucherColumnVisibility,
   expenseVoucherColumn,
@@ -48,8 +44,6 @@ export default function ExpenseVoucherTable({
   } = useContext(ExpenseContext) as ExpenseContextType;
 
   const { branch }: { branch: UUID } = useParams();
-
-  const [skipVoucher, setSkipVoucher] = useState<UUID[]>([]);
 
   const supabase = createClient();
 
@@ -101,49 +95,12 @@ export default function ExpenseVoucherTable({
     [setExpenseVouchers, setTotalVouchers, supabase]
   );
 
-  const getPayment = useCallback(
-    async function () {
-      const query = supabase
-        .from("payment_method")
-        .select("*")
-        .overrideTypes<PaymentMethodType[], { merge: false }>();
-
-      const { data, error } = await query;
-
-      if (error) {
-        console.log(error);
-        return;
-      }
-
-      if (data) {
-        setSkipVoucher(
-          data
-            .filter((payment_method) => payment_method.voucher_type === "skip")
-            .map((payment_method) => payment_method.payment_uuid)
-        );
-      }
-    },
-    [supabase]
-  );
-
-  const [paymentLoaded, setPaymentLoaded] = useState(false);
-
   useEffect(() => {
-    getPayment().finally(() => setPaymentLoaded(true));
-  }, [getPayment]);
-
-  useEffect(() => {
-    if (!paymentLoaded) return;
     getVouchers(branch);
-  }, [branch, getVouchers, paymentLoaded]);
+  }, [branch, getVouchers]);
 
   const newVouchers = expenseVouchers
-    .filter((voucher) =>
-      isShownOnExpenseVoucherList(
-        voucher,
-        skipVoucher.includes(voucher.payment_uuid)
-      )
-    )
+    .filter((voucher) => isShownOnExpenseVoucherList(voucher))
     .map((obj) => {
       const taxOnly =
         (obj.total_amount - obj.discount - obj.tax_exempt) * (obj.vat / 100);
