@@ -17,7 +17,8 @@ export async function ensureStoredPvNumbers(
 }
 
 /**
- * Manually issue a director-refund PV with an explicit voucher date (default today).
+ * Manually issue a director-refund PV with an explicit voucher date.
+ * The issue dialog defaults that date to the bill payment date.
  * Idempotent when a number already exists.
  */
 export async function issueExpensePvNumber(

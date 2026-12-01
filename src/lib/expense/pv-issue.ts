@@ -72,6 +72,30 @@ export function todayIsoDate(now = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+/** Local calendar day as `YYYY-MM-DD`, or null when the value is not a date. */
+export function expenseIsoDay(
+  value: string | Date | null | undefined
+): string | null {
+  if (value == null || value === "") return null;
+  const d = parseExpensePaymentDay(value);
+  if (!d) return null;
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Default วันที่ใบสำคัญจ่าย when issuing a PV.
+ * Uses the bill's วันที่ชำระ; falls back to today only when that date is empty.
+ */
+export function defaultExpenseVoucherDate(
+  paymentDate: string | Date | null | undefined,
+  now = new Date()
+): string {
+  return expenseIsoDay(paymentDate) ?? todayIsoDate(now);
+}
+
 /**
  * Buddhist YYMM used in PV / 3PV document numbers (calendar month of voucher date).
  */
@@ -118,7 +142,7 @@ export function isDirectorExpensePvReceipt(receipt: PvIssueReceipt): boolean {
 
 /**
  * Manual PV for director advance refunds only.
- * Date is chosen at issue time (default today); not required on the bill beforehand.
+ * Date is chosen at issue time and defaults to the bill payment date.
  */
 export function canManuallyIssueExpensePv(receipt: PvIssueReceipt): boolean {
   if (receipt.pv_number) return false;

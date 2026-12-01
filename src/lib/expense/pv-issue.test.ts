@@ -9,6 +9,7 @@ import {
   hasExpensePaymentDate,
   isPvSeriesAllowed,
   shouldAutoIssueExpensePv,
+  defaultExpenseVoucherDate,
   todayIsoDate,
   voucherMonthFromPaymentDate,
 } from "./pv-issue";
@@ -44,6 +45,27 @@ describe("buddhistYyMmFromDate / isPvSeriesAllowed", () => {
 describe("todayIsoDate", () => {
   it("formats local YYYY-MM-DD", () => {
     expect(todayIsoDate(new Date(2026, 10, 30))).toBe("2026-11-30");
+  });
+});
+
+describe("defaultExpenseVoucherDate", () => {
+  const today = new Date(2026, 11, 1);
+
+  it("defaults the voucher date to the payment date", () => {
+    expect(defaultExpenseVoucherDate("2026-11-05", today)).toBe("2026-11-05");
+    expect(
+      defaultExpenseVoucherDate("2026-11-05T00:00:00+07:00", today)
+    ).toBe("2026-11-05");
+    expect(defaultExpenseVoucherDate(new Date(2026, 10, 5), today)).toBe(
+      "2026-11-05"
+    );
+  });
+
+  it("falls back to today when the payment date is empty", () => {
+    expect(defaultExpenseVoucherDate(null, today)).toBe("2026-12-01");
+    expect(defaultExpenseVoucherDate(undefined, today)).toBe("2026-12-01");
+    expect(defaultExpenseVoucherDate("", today)).toBe("2026-12-01");
+    expect(defaultExpenseVoucherDate("not-a-date", today)).toBe("2026-12-01");
   });
 });
 
