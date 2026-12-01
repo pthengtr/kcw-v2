@@ -8,6 +8,7 @@ import {
   hasCancelledExpensePv,
   hasExpensePaymentDate,
   isPvSeriesAllowed,
+  isOnlineFeeDeductionPayment,
   isShownOnExpenseVoucherList,
   shouldAutoIssueExpensePv,
   defaultExpenseVoucherDate,
@@ -243,11 +244,40 @@ describe("canPrintExpensePv", () => {
   });
 });
 
+describe("isOnlineFeeDeductionPayment", () => {
+  it("matches the stored online-fee deduction description (trimmed)", () => {
+    expect(
+      isOnlineFeeDeductionPayment({
+        payment_description: "หักจากรายได้ - ค่าธรรมเนียมออนไลน์",
+      })
+    ).toBe(true);
+    expect(
+      isOnlineFeeDeductionPayment({
+        payment_description: "หักจากรายได้ - ค่าธรรมเนียมออนไลน์ ",
+      })
+    ).toBe(true);
+    expect(
+      isOnlineFeeDeductionPayment({
+        payment_description: "กรุงไทย xxxxxx6184 - เงินเดือน",
+      })
+    ).toBe(false);
+    expect(isOnlineFeeDeductionPayment(null)).toBe(false);
+  });
+});
+
 describe("isShownOnExpenseVoucherList", () => {
-  it("shows every payment method, including skip, until a PV is cancelled", () => {
+  it("shows other methods, including skip salary, until a PV is cancelled", () => {
     expect(
       isShownOnExpenseVoucherList({
         payment_method: { voucher_type: "skip" },
+      })
+    ).toBe(true);
+    expect(
+      isShownOnExpenseVoucherList({
+        payment_method: {
+          payment_description: "กรุงไทย xxxxxx6184 - เงินเดือน",
+          voucher_type: "skip",
+        },
       })
     ).toBe(true);
     expect(
@@ -274,6 +304,26 @@ describe("isShownOnExpenseVoucherList", () => {
       isShownOnExpenseVoucherList({
         pv_number: "PV6911001",
         pv_cancelled_at: "2026-11-29T00:00:00Z",
+      })
+    ).toBe(false);
+  });
+
+  it("hides online fee deductions from the voucher list", () => {
+    expect(
+      isShownOnExpenseVoucherList({
+        payment_method: {
+          payment_description: "หักจากรายได้ - ค่าธรรมเนียมออนไลน์ ",
+          voucher_type: "skip",
+        },
+      })
+    ).toBe(false);
+    expect(
+      isShownOnExpenseVoucherList({
+        payment_method: {
+          payment_description: "หักจากรายได้ - ค่าธรรมเนียมออนไลน์",
+          voucher_type: "skip",
+        },
+        pv_number: "PV6911999",
       })
     ).toBe(false);
   });

@@ -172,10 +172,27 @@ export function canPrintExpensePv(receipt: PvIssueReceipt): boolean {
 }
 
 /**
+ * Online marketplace fee deducted from revenue — not a bank/cash payment.
+ * Stored as `หักจากรายได้ - ค่าธรรมเนียมออนไลน์` (`voucher_type=skip`).
+ */
+export const ONLINE_FEE_DEDUCTION_PAYMENT_DESCRIPTION =
+  "หักจากรายได้ - ค่าธรรมเนียมออนไลน์";
+
+export function isOnlineFeeDeductionPayment(
+  method: { payment_description?: string | null } | null | undefined
+): boolean {
+  const description = method?.payment_description?.trim() ?? "";
+  return description === ONLINE_FEE_DEDUCTION_PAYMENT_DESCRIPTION;
+}
+
+/**
  * Voucher-list row.
- * Every payment method stays selectable so ops can manually issue a PV.
  * Soft-cancelled numbers stay hidden and are not reissued.
+ * Online fee deductions (หักจากรายได้ - ค่าธรรมเนียมออนไลน์) stay off this list;
+ * other payment methods remain selectable so ops can manually issue a PV.
  */
 export function isShownOnExpenseVoucherList(receipt: PvIssueReceipt): boolean {
-  return !hasCancelledExpensePv(receipt);
+  if (hasCancelledExpensePv(receipt)) return false;
+  if (isOnlineFeeDeductionPayment(receipt.payment_method)) return false;
+  return true;
 }
