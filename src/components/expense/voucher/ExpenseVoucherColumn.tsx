@@ -29,7 +29,7 @@ export const expenseVoucherFieldLabel = {
   voucherId: "เลขที่ใบสำคัญจ่าย",
   totalNet: "จำนวนเงินสุทธิ",
   doc_type: "ประเภท",
-  voucher_date: "วันที่ใบสำคัญ",
+  voucher_date: "วันที่ชำระ",
   "payment_method.payment_description": "วิธีการชำระ",
 };
 
