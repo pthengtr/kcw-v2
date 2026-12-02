@@ -16,7 +16,6 @@ import {
   ChevronDown,
   Columns3,
   FileSpreadsheet,
-  Files,
   FileText,
   ImagePlus,
   Loader2,
@@ -326,7 +325,6 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
     [datedRows]
   );
   const kpis = useMemo(() => summarizeVatRegister(inUseRows), [inUseRows]);
-  const bookTotals = useMemo(() => summarizeVatRegisterMoney(inUseRows), [inUseRows]);
   const showPayment =
     selectedSheets === "ALL" ||
     (selectedSheets.size > 0 && [...selectedSheets].some((name) => vatTracksPayment(name)));
@@ -572,26 +570,30 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       </div>
 
       <section className="rounded-xl border border-slate-200 bg-white">
-        <button
-          type="button"
-          className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-medium text-slate-900"
-          aria-expanded={kpiOpen}
-          onClick={() => setKpiOpen((open) => !open)}
-        >
-          สรุปเดือนนี้
-          <ChevronDown
-            className={cn("h-4 w-4 text-slate-500 transition-transform", kpiOpen && "rotate-180")}
-          />
-        </button>
-        {kpiOpen ? (
-          <div className="grid gap-3 px-3 pb-3 sm:grid-cols-2 xl:grid-cols-5">
-            <SalesKpiCard
-              title="จำนวนบิล"
-              value={formatCount(bookTotals.used)}
-              hint={`สุทธิ ${formatBaht(bookTotals.after, true)}`}
-              icon={<Files className="h-4 w-4" />}
-              className="h-full"
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
+          <button
+            type="button"
+            className="flex items-center gap-1 text-left text-sm font-medium text-slate-900"
+            aria-expanded={kpiOpen}
+            onClick={() => setKpiOpen((open) => !open)}
+          >
+            สรุปเดือนนี้
+            <ChevronDown
+              className={cn("h-4 w-4 text-slate-500 transition-transform", kpiOpen && "rotate-180")}
             />
+          </button>
+          <dl
+            className="grid w-full grid-cols-2 gap-x-6 gap-y-1 text-sm sm:flex sm:w-auto sm:flex-wrap sm:justify-end"
+            aria-label="ยอดรวมตามตัวกรอง"
+          >
+            <SummaryFigure label="จำนวนรายการ" value={formatCount(totals.used)} />
+            <SummaryFigure label="มูลค่าก่อน VAT" value={formatBaht(totals.before, true)} amount={totals.before} />
+            <SummaryFigure label="ภาษีมูลค่าเพิ่ม" value={formatBaht(totals.vat, true)} amount={totals.vat} />
+            <SummaryFigure label="ยอดสุทธิ" value={formatBaht(totals.after, true)} amount={totals.after} strong />
+          </dl>
+        </div>
+        {kpiOpen ? (
+          <div className="grid gap-3 border-t border-slate-100 px-3 py-3 sm:grid-cols-2 xl:grid-cols-4">
             {showReceipts ? (
               <KpiFilterCard
                 title="ใบเสร็จที่ยังไม่มี"
@@ -1030,6 +1032,33 @@ function documentLabel(row: VatRegisterRow): string {
   const invoice = `ใบกำกับ ${row.invoice_count}`;
   if (!vatRequiresReceipt(row.sheet)) return invoice;
   return `${invoice} · ใบเสร็จ ${row.receipt_count}`;
+}
+
+function SummaryFigure({
+  label,
+  value,
+  amount,
+  strong = false,
+}: {
+  label: string;
+  value: string;
+  amount?: number;
+  strong?: boolean;
+}) {
+  return (
+    <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd
+        className={cn(
+          "tabular-nums",
+          strong ? "font-semibold" : "font-medium",
+          amount != null && amount < 0 ? "text-red-600" : "text-slate-900"
+        )}
+      >
+        {value}
+      </dd>
+    </div>
+  );
 }
 
 function KpiFilterCard({
