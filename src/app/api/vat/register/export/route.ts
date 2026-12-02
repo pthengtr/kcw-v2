@@ -8,6 +8,7 @@ import { monthStartIso, vatRegisterInDateRange } from "@/lib/vat/register";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 

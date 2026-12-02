@@ -6,6 +6,8 @@ import { fetchVatRegister } from "@/lib/vat/register-queries";
 import { monthStartIso } from "@/lib/vat/register";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+export const maxDuration = 60;
+
 const QuerySchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/),
   branch: z.enum(["HQ", "SYP"]).optional(),
