@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { isOnlineFeeDeductionPayment } from "@/lib/expense/pv-issue";
 import { creditorIdentity } from "@/lib/po/creditor";
 
 import { displayInvoiceCount } from "./generated-bill";
@@ -114,7 +115,8 @@ export async function fetchVatRegister(
     };
   });
   const withCreditors = await attachPurchaseCreditors(supabase, rows, input.monthStart);
-  const enriched = await attachFullInvoices(supabase, withCreditors);
+  const withInvoices = await attachFullInvoices(supabase, withCreditors);
+  const enriched = await attachExpenseImages(supabase, withInvoices);
   if (basis !== "accounting") return enriched;
   // After TAD↔TO enrich, accounting_month may move to the TAD bill month.
   const want = input.monthStart.slice(0, 7);
@@ -213,6 +215,79 @@ function chunk<T>(items: T[], size: number): T[][] {
     groups.push(items.slice(index, index + size));
   }
   return groups;
+}
+
+const EXPENSE_BUCKET = "pictures";
+const EXPENSE_FOLDER = "public/expense_receipts";
+
+/**
+ * Expense bills already carry their document photos from creation. Count them
+ * (read-only) so staff need not re-attach; online expenses treat them as the
+ * tax invoice. Failures leave rows untouched — the register still loads.
+ */
+async function attachExpenseImages(
+  supabase: SupabaseClient,
+  rows: VatRegisterRow[]
+): Promise<VatRegisterRow[]> {
+  const refs = [
+    ...new Set(
+      rows
+        .filter((row) => row.source === "expense" && row.source_ref)
+        .map((row) => row.source_ref as string)
+    ),
+  ];
+  if (refs.length === 0) return rows;
+
+  try {
+    const meta = new Map<string, { hasImages: boolean; online: boolean }>();
+    for (const group of chunk(refs, 100)) {
+      const { data, error } = await supabase
+        .from("expense_receipt")
+        .select("receipt_uuid, has_images, payment_method:payment_uuid(payment_description)")
+        .in("receipt_uuid", group);
+      if (error) throw error;
+      for (const record of (data ?? []) as Record<string, unknown>[]) {
+        const method = Array.isArray(record.payment_method)
+          ? record.payment_method[0]
+          : record.payment_method;
+        meta.set(asString(record.receipt_uuid), {
+          hasImages: record.has_images !== false,
+          online: isOnlineFeeDeductionPayment(
+            (method ?? null) as { payment_description?: string | null } | null
+          ),
+        });
+      }
+    }
+
+    const counts = new Map<string, number>();
+    const listable = refs.filter((ref) => meta.get(ref)?.hasImages);
+    for (const group of chunk(listable, 10)) {
+      await Promise.all(
+        group.map(async (ref) => {
+          const listed = await supabase.storage
+            .from(EXPENSE_BUCKET)
+            .list(`${EXPENSE_FOLDER}/${ref}`);
+          if (listed.error) return;
+          const count = (listed.data ?? []).filter(
+            (item) => item.name && !item.name.endsWith("/")
+          ).length;
+          if (count > 0) counts.set(ref, count);
+        })
+      );
+    }
+
+    return rows.map((row) => {
+      if (row.source !== "expense" || !row.source_ref) return row;
+      return {
+        ...row,
+        expense_image_count: counts.get(row.source_ref) ?? 0,
+        expense_images_as_invoice: meta.get(row.source_ref)?.online === true,
+      };
+    });
+  } catch (error) {
+    console.error("vat register attachExpenseImages", error);
+    return rows;
+  }
 }
 
 async function attachFullInvoices(

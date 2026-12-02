@@ -194,6 +194,13 @@ export type VatRegisterRow = {
   last_uploaded_at?: string | null;
   invoice_count: number;
   receipt_count: number;
+  /** Images already attached on the expense bill (expense rows only). */
+  expense_image_count?: number;
+  /**
+   * Online expense (หักจากรายได้ - ค่าธรรมเนียมออนไลน์): the original attachment
+   * is the tax invoice, so it counts as the invoice automatically.
+   */
+  expense_images_as_invoice?: boolean;
   /** Accounting left this line out of the book. Totals skip it. */
   accounting_unused: boolean;
   /** Issued full invoice that replaces this abbreviated TAD. Totals skip the TAD. */
@@ -376,12 +383,34 @@ export function vatRequiresReceipt(sheet: string): boolean {
   return RECEIPT_REQUIRED_SHEETS.has(sheet);
 }
 
+type VatInvoiceCountRow = {
+  invoice_count: number;
+  expense_image_count?: number;
+  expense_images_as_invoice?: boolean;
+};
+
+/** Invoices that count toward completeness: uploads, plus original expense images for online expenses. */
+export function vatInvoiceCount(row: VatInvoiceCountRow): number {
+  const images = row.expense_images_as_invoice ? (row.expense_image_count ?? 0) : 0;
+  return row.invoice_count + images;
+}
+
+/** Document column text: attached invoices, else original expense images, else none. */
+export function vatInvoiceLabel(row: VatInvoiceCountRow): string {
+  if (row.invoice_count > 0) return `ใบกำกับ ${row.invoice_count}`;
+  const images = row.expense_image_count ?? 0;
+  if (images > 0) return `มีรูปเอกสาร ${images}`;
+  return "ยังไม่มีเอกสาร";
+}
+
 export function vatDocumentsComplete(row: {
   sheet: string;
   invoice_count: number;
   receipt_count: number;
+  expense_image_count?: number;
+  expense_images_as_invoice?: boolean;
 }): boolean {
-  if (row.invoice_count === 0) return false;
+  if (vatInvoiceCount(row) === 0) return false;
   if (!vatRequiresReceipt(row.sheet)) return true;
   return row.receipt_count > 0;
 }
@@ -407,18 +436,32 @@ export type VatRegisterKpi = {
 
 type VatRegisterKpiRow = Pick<
   VatRegisterRow,
-  "sheet" | "invoice_count" | "receipt_count" | "paid_status" | "after_vat"
+  | "sheet"
+  | "invoice_count"
+  | "receipt_count"
+  | "paid_status"
+  | "after_vat"
+  | "expense_image_count"
+  | "expense_images_as_invoice"
 >;
 
 export function vatRegisterKpiMatch(
-  row: Pick<VatRegisterRow, "sheet" | "invoice_count" | "receipt_count" | "paid_status">,
+  row: Pick<
+    VatRegisterRow,
+    | "sheet"
+    | "invoice_count"
+    | "receipt_count"
+    | "paid_status"
+    | "expense_image_count"
+    | "expense_images_as_invoice"
+  >,
   key: VatRegisterKpiKey
 ): boolean {
   switch (key) {
     case "missing_receipt":
       return vatRequiresReceipt(row.sheet) && row.receipt_count === 0;
     case "missing_invoice":
-      return row.invoice_count === 0;
+      return vatInvoiceCount(row) === 0;
     case "unpaid":
       return vatTracksPayment(row.sheet) && row.paid_status !== "paid";
     case "complete":
@@ -614,6 +657,8 @@ type VatRegisterListRow = Pick<
   | "invoice_count"
   | "receipt_count"
   | "paid_status"
+  | "expense_image_count"
+  | "expense_images_as_invoice"
 >;
 
 /** Inclusive bill_date window. Empty from/to means unbounded on that side. */

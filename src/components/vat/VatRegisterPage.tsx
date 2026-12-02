@@ -50,6 +50,7 @@ import {
   toggleVatSheetSelection,
   vatAccountingMonth,
   vatBillDrill,
+  vatInvoiceLabel,
   vatLineKey,
   vatRegisterInDateRange,
   vatRegisterSheetTabs,
@@ -1044,7 +1045,7 @@ function paymentLabel(row: VatRegisterRow): string | null {
 }
 
 function documentLabel(row: VatRegisterRow): string {
-  const invoice = `ใบกำกับ ${row.invoice_count}`;
+  const invoice = vatInvoiceLabel(row);
   if (!vatRequiresReceipt(row.sheet)) return invoice;
   return `${invoice} · ใบเสร็จ ${row.receipt_count}`;
 }

@@ -18,6 +18,7 @@ import {
   vatBillDrill,
   vatLineKey,
   vatDocumentsComplete,
+  vatInvoiceLabel,
   vatRegisterInDateRange,
   vatRegisterKpiMatch,
   vatRegisterMatchesQuery,
@@ -587,6 +588,34 @@ describe("issued full invoice in the tax book", () => {
     expect(full.invoice_count).toBe(1);
     expect(isIssuedToBill(full)).toBe(true);
     expect(vatDocumentsComplete(full)).toBe(true);
+  });
+});
+
+describe("expense images as documents", () => {
+  const base = {
+    sheet: "Expense Receipt",
+    invoice_count: 0,
+    receipt_count: 0,
+    paid_status: "unpaid" as const,
+    after_vat: 621,
+  };
+
+  it("labels invoices, original images, or none", () => {
+    expect(vatInvoiceLabel({ invoice_count: 2, expense_image_count: 1 })).toBe("ใบกำกับ 2");
+    expect(vatInvoiceLabel({ invoice_count: 0, expense_image_count: 3 })).toBe("มีรูปเอกสาร 3");
+    expect(vatInvoiceLabel({ invoice_count: 0 })).toBe("ยังไม่มีเอกสาร");
+  });
+
+  it("counts original images as the invoice for online expenses only", () => {
+    const online = { ...base, expense_image_count: 1, expense_images_as_invoice: true };
+    const general = { ...base, expense_image_count: 1, expense_images_as_invoice: false };
+    expect(vatDocumentsComplete(online)).toBe(true);
+    expect(vatDocumentsComplete(general)).toBe(false);
+    expect(vatDocumentsComplete({ ...online, expense_image_count: 0 })).toBe(false);
+    const summary = summarizeVatRegister([online, general]);
+    expect(summary.missingInvoices).toBe(1);
+    expect(summary.complete).toBe(1);
+    expect(summary.completePct).toBe(50);
   });
 });
 
