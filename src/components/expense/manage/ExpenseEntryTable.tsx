@@ -11,6 +11,7 @@ import {
 import ExpenseUpdateReceiptButton from "./ExpenseUpdateReceiptButton";
 import ExpenseDeleteReceiptButton from "./ExpenseDeleteReceiptButton";
 import ExpenseIssuePvButton from "./ExpenseIssuePvButton";
+import ExpenseWaivePvButton from "./ExpenseWaivePvButton";
 import CommonImageManagerDialog from "@/components/common/CommonImageManagerDialog";
 import { Button } from "@/components/ui/button";
 
@@ -103,6 +104,10 @@ export default function ExpenseEntryTable({
                       ? `ใบสำคัญจ่าย ${selectedReceipt.pv_number} (ยกเลิก — ประวัติ)`
                       : `ใบสำคัญจ่าย ${selectedReceipt.pv_number}`}
                   </div>
+                ) : selectedReceipt.pv_waived_at ? (
+                  <div className="text-sm text-muted-foreground">
+                    ไม่ออกใบสำคัญจ่าย
+                  </div>
                 ) : null}
               </div>
               <CommonImageManagerDialog
@@ -121,6 +126,7 @@ export default function ExpenseEntryTable({
                 receipt_uuid={selectedReceipt.receipt_uuid}
               />
               <ExpenseIssuePvButton canIssuePv={canIssuePv} />
+              <ExpenseWaivePvButton canIssuePv={canIssuePv} />
               <ExpenseDeleteReceiptButton />
             </div>
           </h2>

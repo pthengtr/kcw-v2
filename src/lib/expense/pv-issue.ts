@@ -12,6 +12,8 @@ export type PvIssueReceipt = {
   pv_number?: string | null;
   /** Soft-cancel timestamp; number kept for history / no-reuse. */
   pv_cancelled_at?: string | Date | null;
+  /** Staff chose "ไม่ออกใบสำคัญจ่าย"; no PV number is assigned. Null = pending/issued. */
+  pv_waived_at?: string | Date | null;
   payment_date?: string | Date | null;
   payment_uuid?: string | null;
   payment_method?: {
@@ -161,6 +163,56 @@ export function shouldAutoIssueExpensePv(
  * An existing number (including a soft-cancelled one) blocks a second issue.
  */
 export function canManuallyIssueExpensePv(receipt: PvIssueReceipt): boolean {
+  if (receipt.pv_number) return false;
+  if (isExpensePvWaived(receipt)) return false;
+  if (receipt.doc_type === "CREDIT_NOTE") return false;
+  return true;
+}
+
+/** Staff marked this bill "ไม่ออกใบสำคัญจ่าย" (only meaningful without a PV number). */
+export function isExpensePvWaived(
+  receipt: Pick<PvIssueReceipt, "pv_number" | "pv_waived_at">
+): boolean {
+  if (receipt.pv_number) return false;
+  return receipt.pv_waived_at != null && receipt.pv_waived_at !== "";
+}
+
+/** รอออก / ออกแล้ว / ไม่ออก — chosen by staff, never inferred from attached images. */
+export type ExpensePvStatus = "pending" | "issued" | "waived";
+
+export type ExpensePvStatusFilter = "all" | ExpensePvStatus;
+
+export const EXPENSE_PV_STATUS_LABEL: Record<ExpensePvStatus, string> = {
+  pending: "รอออก",
+  issued: "ออกแล้ว",
+  waived: "ไม่ออก",
+};
+
+export const EXPENSE_PV_STATUS_FILTER_OPTIONS: {
+  value: ExpensePvStatusFilter;
+  label: string;
+}[] = [
+  { value: "all", label: "ทั้งหมด" },
+  { value: "pending", label: EXPENSE_PV_STATUS_LABEL.pending },
+  { value: "issued", label: EXPENSE_PV_STATUS_LABEL.issued },
+  { value: "waived", label: EXPENSE_PV_STATUS_LABEL.waived },
+];
+
+export function getExpensePvStatus(receipt: PvIssueReceipt): ExpensePvStatus {
+  if (hasActiveExpensePv(receipt)) return "issued";
+  if (isExpensePvWaived(receipt)) return "waived";
+  return "pending";
+}
+
+export function matchesExpensePvStatusFilter(
+  receipt: PvIssueReceipt,
+  filter: ExpensePvStatusFilter
+): boolean {
+  return filter === "all" || getExpensePvStatus(receipt) === filter;
+}
+
+/** Waive / restore is only allowed for bills that have no PV number yet. */
+export function canToggleExpensePvWaived(receipt: PvIssueReceipt): boolean {
   if (receipt.pv_number) return false;
   if (receipt.doc_type === "CREDIT_NOTE") return false;
   return true;

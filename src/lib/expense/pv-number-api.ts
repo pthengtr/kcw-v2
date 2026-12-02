@@ -64,3 +64,27 @@ export async function forceIssueExpensePvNumber(
   const pv = typeof data === "string" && data ? data : null;
   return { pv_number: pv, error: pv ? null : "ไม่สามารถออกใบสำคัญจ่ายได้" };
 }
+
+/**
+ * Mark a bill "ไม่ออกใบสำคัญจ่าย" (waived = true) or return it to รอออก (false).
+ * Only touches `pv_waived_at`; never assigns a PV number.
+ */
+export async function setExpensePvWaived(
+  supabase: SupabaseClient,
+  receiptUuid: UUID,
+  waived: boolean
+): Promise<{ pv_waived_at: string | null; error: string | null }> {
+  const { data, error } = await supabase.rpc("fn_set_expense_pv_waived", {
+    p_receipt_uuid: receiptUuid,
+    p_waived: waived,
+  });
+
+  if (error) return { pv_waived_at: null, error: error.message };
+  if (waived && !data) {
+    return { pv_waived_at: null, error: "บันทึกสถานะไม่สำเร็จ" };
+  }
+  return {
+    pv_waived_at: waived && typeof data === "string" ? data : null,
+    error: null,
+  };
+}

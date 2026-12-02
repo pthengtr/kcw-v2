@@ -15,6 +15,7 @@ import { Check } from "lucide-react";
 
 export const defaultExpenseVoucherColumnVisibility = {
   เลขที่ใบสำคัญจ่าย: true,
+  สถานะใบสำคัญจ่าย: true,
   เลขที่เอกสาร: true,
   วันที่: true,
   รายละเอียด: true,
@@ -27,6 +28,7 @@ export const expenseVoucherFieldLabel = {
   receipt_date: "วันที่เอกสาร",
   voucher_description: "รายละเอียด",
   voucherId: "เลขที่ใบสำคัญจ่าย",
+  pvStatusLabel: "สถานะใบสำคัญจ่าย",
   totalNet: "จำนวนเงินสุทธิ",
   doc_type: "ประเภท",
   voucher_date: "วันที่ชำระ",
@@ -35,6 +37,7 @@ export const expenseVoucherFieldLabel = {
 
 export const expenseVoucherColumn: ColumnDef<ExtendedExpenseReceiptType>[] = [
   simpleText("voucherId"),
+  simpleText("pvStatusLabel"),
   simpleText("receipt_number"),
   dateThai("receipt_date"),
   dateThai("voucher_date"),
