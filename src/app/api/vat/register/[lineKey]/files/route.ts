@@ -126,7 +126,25 @@ export async function GET(
       }
     }
 
-    return NextResponse.json({ files, expenseFiles });
+    // Original images staff picked as the tax invoice (general expense only).
+    let expenseInvoiceNames: string[] = [];
+    if (line.source === "expense") {
+      const picks = await supabase
+        .schema("ops")
+        .from("vat_line_expense_invoice_images")
+        .select("image_name")
+        .eq("line_key", lineKey);
+      if (picks.error) {
+        console.error("vat register expense invoice picks", picks.error);
+      } else {
+        const present = new Set(expenseFiles.map((file) => file.name));
+        expenseInvoiceNames = ((picks.data ?? []) as { image_name: string }[])
+          .map((pick) => pick.image_name)
+          .filter((name) => present.has(name));
+      }
+    }
+
+    return NextResponse.json({ files, expenseFiles, expenseInvoiceNames });
   } catch (error) {
     console.error("vat register files", error);
     return NextResponse.json(

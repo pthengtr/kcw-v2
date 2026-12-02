@@ -201,6 +201,11 @@ export type VatRegisterRow = {
    * is the tax invoice, so it counts as the invoice automatically.
    */
   expense_images_as_invoice?: boolean;
+  /**
+   * General expense: original images staff chose to use as the tax invoice.
+   * Counted in place of re-uploading; never duplicates the source file.
+   */
+  expense_invoice_image_count?: number;
   /** Accounting left this line out of the book. Totals skip it. */
   accounting_unused: boolean;
   /** Issued full invoice that replaces this abbreviated TAD. Totals skip the TAD. */
@@ -387,17 +392,28 @@ type VatInvoiceCountRow = {
   invoice_count: number;
   expense_image_count?: number;
   expense_images_as_invoice?: boolean;
+  expense_invoice_image_count?: number;
 };
 
-/** Invoices that count toward completeness: uploads, plus original expense images for online expenses. */
-export function vatInvoiceCount(row: VatInvoiceCountRow): number {
-  const images = row.expense_images_as_invoice ? (row.expense_image_count ?? 0) : 0;
-  return row.invoice_count + images;
+/**
+ * Original expense images that act as the tax invoice: every image on an online
+ * expense, or the images staff picked on a general expense.
+ */
+export function vatExpenseInvoiceImages(row: VatInvoiceCountRow): number {
+  const images = row.expense_image_count ?? 0;
+  if (row.expense_images_as_invoice) return images;
+  return Math.min(Math.max(row.expense_invoice_image_count ?? 0, 0), images);
 }
 
-/** Document column text: attached invoices, else original expense images, else none. */
+/** Invoices that count toward completeness: uploads plus original expense images used as the invoice. */
+export function vatInvoiceCount(row: VatInvoiceCountRow): number {
+  return row.invoice_count + vatExpenseInvoiceImages(row);
+}
+
+/** Document column text: invoices (uploaded or original images), else unused original images, else none. */
 export function vatInvoiceLabel(row: VatInvoiceCountRow): string {
-  if (row.invoice_count > 0) return `ใบกำกับ ${row.invoice_count}`;
+  const invoices = vatInvoiceCount(row);
+  if (invoices > 0) return `ใบกำกับ ${invoices}`;
   const images = row.expense_image_count ?? 0;
   if (images > 0) return `มีรูปเอกสาร ${images}`;
   return "ยังไม่มีเอกสาร";
@@ -409,6 +425,7 @@ export function vatDocumentsComplete(row: {
   receipt_count: number;
   expense_image_count?: number;
   expense_images_as_invoice?: boolean;
+  expense_invoice_image_count?: number;
 }): boolean {
   if (vatInvoiceCount(row) === 0) return false;
   if (!vatRequiresReceipt(row.sheet)) return true;
@@ -443,6 +460,7 @@ type VatRegisterKpiRow = Pick<
   | "after_vat"
   | "expense_image_count"
   | "expense_images_as_invoice"
+  | "expense_invoice_image_count"
 >;
 
 export function vatRegisterKpiMatch(
@@ -454,6 +472,7 @@ export function vatRegisterKpiMatch(
     | "paid_status"
     | "expense_image_count"
     | "expense_images_as_invoice"
+    | "expense_invoice_image_count"
   >,
   key: VatRegisterKpiKey
 ): boolean {
@@ -659,6 +678,7 @@ type VatRegisterListRow = Pick<
   | "paid_status"
   | "expense_image_count"
   | "expense_images_as_invoice"
+  | "expense_invoice_image_count"
 >;
 
 /** Inclusive bill_date window. Empty from/to means unbounded on that side. */
