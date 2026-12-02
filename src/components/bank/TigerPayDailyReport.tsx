@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import {
   ArrowRight,
+  ArrowRightLeft,
   Ban,
   Clock3,
   Coins,
@@ -37,7 +38,7 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-type FormulaTone = "cash" | "qr" | "out" | "cn" | "expense" | "net";
+type FormulaTone = "cash" | "qr" | "out" | "cn" | "expense" | "net" | "transfer";
 
 const TONE: Record<
   FormulaTone,
@@ -66,6 +67,12 @@ const TONE: Record<
     iconWrap: "bg-violet-100 text-violet-600",
     icon: "text-violet-600",
     amount: "text-violet-600",
+  },
+  transfer: {
+    card: "border-teal-100 bg-teal-50/90",
+    iconWrap: "bg-teal-100 text-teal-600",
+    icon: "text-teal-600",
+    amount: "text-teal-600",
   },
   expense: {
     card: "border-amber-100 bg-amber-50/90",
@@ -260,6 +267,20 @@ export default function TigerPayDailyReport({
             title="ยอดรับชำระสุทธิ"
             amount={today.settledNet}
             hint="เทียบ POS — ไม่หักเบิกเงินแชทบอท"
+          />
+        </div>
+        <div className="flex flex-col gap-2 xl:flex-row xl:items-stretch">
+          <FormulaCard
+            tone="transfer"
+            icon={<ArrowRightLeft className="h-5 w-5" />}
+            title="โอนนอกระบบ"
+            amount={today.externalTransferIn}
+            count={today.externalTransferCount}
+            hint={
+              today.externalTransferFlaggedCount > 0
+                ? `แนบสลิปที่ Companion — รอตรวจ ${formatCount(today.externalTransferFlaggedCount)} รายการ (ไม่รวมในยอดสุทธิของเครื่อง)`
+                : "แนบสลิปที่ Companion — ไม่รวมในยอดสุทธิของเครื่อง"
+            }
           />
         </div>
         <div className="flex flex-col gap-2 xl:flex-row xl:items-stretch">

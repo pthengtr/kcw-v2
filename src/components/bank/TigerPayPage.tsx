@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import TigerPayTab from "@/components/bank/TigerPayTab";
+import TigerPayExternalTransferTab from "@/components/bank/TigerPayExternalTransferTab";
 import TigerPayDailyStatus from "@/components/bank/TigerPayDailyStatus";
 import TigerPayHopperButton from "@/components/bank/TigerPayHopperButton";
 import TigerPayReportHeader from "@/components/bank/TigerPayReportHeader";
@@ -189,6 +190,7 @@ export default function TigerPayPage() {
           <TabsList className="w-fit">
             <TabsTrigger value="daily">สรุปรายวัน</TabsTrigger>
             <TabsTrigger value="list">รายการ</TabsTrigger>
+            <TabsTrigger value="external">โอนนอกระบบ</TabsTrigger>
           </TabsList>
           <TabsContent value="daily" className="mt-0">
             <TigerPayDailyStatus
@@ -203,6 +205,9 @@ export default function TigerPayPage() {
           </TabsContent>
           <TabsContent value="list" className="mt-0">
             <TigerPayTab refreshToken={refreshToken} />
+          </TabsContent>
+          <TabsContent value="external" className="mt-0">
+            <TigerPayExternalTransferTab refreshToken={refreshToken} />
           </TabsContent>
         </Tabs>
       </div>

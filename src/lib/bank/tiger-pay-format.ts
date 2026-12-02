@@ -220,6 +220,8 @@ export function formatPaymentType(value: string | null | undefined): string {
       return "PromptPay";
     case "qr":
       return "Dynamic QR";
+    case "external_transfer":
+      return "โอนนอกระบบ";
     default:
       return value ? humanizeToken(value) : "—";
   }
@@ -280,4 +282,27 @@ export function buildLifecycleSummary(
 
 export function isNumericSearch(search: string): boolean {
   return /^\d+$/.test(search.trim());
+}
+
+const SLIP_BUCKET = "pictures";
+
+/** Public URL for a Companion transfer slip stored in Supabase Storage. */
+export function tigerPaySlipUrl(
+  path: string | null | undefined,
+  supabaseUrl: string | undefined = process.env.NEXT_PUBLIC_SUPABASE_URL
+): string | null {
+  const clean = (path ?? "").replace(/^\/+/, "");
+  const root = (supabaseUrl ?? "").replace(/\/+$/, "");
+  if (!clean || !root) return null;
+  return `${root}/storage/v1/object/public/${SLIP_BUCKET}/${clean}`;
+}
+
+/** True when the transfer needs another look (mismatch, AI unreadable / down). */
+export function isExternalTransferFlagged(row: {
+  status?: string | null;
+  amount_match?: boolean | null;
+  ai_status?: string | null;
+}): boolean {
+  if ((row.status ?? "recorded") !== "recorded") return false;
+  return !row.amount_match || (row.ai_status ?? "ok") !== "ok";
 }

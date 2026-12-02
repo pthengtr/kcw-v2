@@ -11,6 +11,7 @@ import {
   formatBaht,
   formatBangkokDateTime,
   formatPaymentType,
+  tigerPaySlipUrl,
 } from "@/lib/bank/tiger-pay-format";
 import {
   TIGER_PAY_DENOMS,
@@ -542,11 +543,16 @@ export default function TigerPayDailyStatus({
                     </td>
                   </tr>
                 ) : (
-                  today.bills.map((bill) => (
+                  today.bills.map((bill, index) => (
                     <tr
-                      key={bill.tigerPaymentId}
+                      key={bill.tigerPaymentId ?? `${bill.paymentType}-${bill.paymentNo}-${index}`}
                       className="border-t cursor-pointer hover:bg-slate-50"
                       onClick={() => {
+                        if (bill.externalTransfer) {
+                          const slip = tigerPaySlipUrl(bill.externalTransfer.slipPath);
+                          if (slip) window.open(slip, "_blank", "noopener,noreferrer");
+                          return;
+                        }
                         if (bill.tigerPaymentId == null) return;
                         const at = bill.at ?? "";
                         setSelected({
@@ -583,6 +589,14 @@ export default function TigerPayDailyStatus({
                       <td className="px-3 py-1.5">{bill.paymentNo}</td>
                       <td className="px-3 py-1.5">
                         {formatPaymentType(bill.paymentType)}
+                        {bill.externalTransfer?.flagged ? (
+                          <Badge
+                            variant="outline"
+                            className="ml-1 border-amber-200 bg-amber-50 text-amber-900"
+                          >
+                            รอตรวจ
+                          </Badge>
+                        ) : null}
                       </td>
                       <td className="px-3 py-1.5 text-right">
                         {formatBaht(bill.amount)}

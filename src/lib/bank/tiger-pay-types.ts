@@ -151,3 +151,63 @@ export const KNOWN_STATUSES = [
 ] as const;
 
 export const KNOWN_PAYMENT_TYPES = ["cash", "promptpay", "qr"] as const;
+
+/** Companion โอนนอกระบบ: bill paid by bank transfer outside Tiger box / cloud QR. */
+export type TigerPayExternalTransfer = {
+  id: string;
+  pos_bill_id: string;
+  pos_bill_number: string;
+  bill_amount: string | number | null;
+  slip_amount: string | number | null;
+  amount_match: boolean;
+  amount_diff: string | number | null;
+  ai_status: string;
+  ai_confidence: string | null;
+  ai_transfer_date: string | null;
+  ai_reference: string | null;
+  ai_warnings: unknown;
+  slip_path: string | null;
+  note: string | null;
+  status: string;
+  submitted_by: string | null;
+  submitted_by_name: string | null;
+  created_at: string;
+  cancelled_at: string | null;
+  cancelled_by_name: string | null;
+  cancel_reason: string | null;
+};
+
+export const TIGER_PAY_EXTERNAL_TRANSFER_COLUMNS = [
+  "id",
+  "pos_bill_id",
+  "pos_bill_number",
+  "bill_amount",
+  "slip_amount",
+  "amount_match",
+  "amount_diff",
+  "ai_status",
+  "ai_confidence",
+  "ai_transfer_date",
+  "ai_reference",
+  "ai_warnings",
+  "slip_path",
+  "note",
+  "status",
+  "submitted_by",
+  "submitted_by_name",
+  "created_at",
+  "cancelled_at",
+  "cancelled_by_name",
+  "cancel_reason",
+].join(",");
+
+export type TigerPayExternalTransferQuery = {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  /** Inclusive Bangkok business days, YYYY-MM-DD. */
+  fromDay?: string;
+  toDay?: string;
+  flaggedOnly?: boolean;
+  includeCancelled?: boolean;
+};
