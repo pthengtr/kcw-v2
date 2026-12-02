@@ -56,7 +56,8 @@ REVOKE ALL ON FUNCTION public.fn_set_expense_pv_waived(uuid, boolean) FROM PUBLI
 GRANT EXECUTE ON FUNCTION public.fn_set_expense_pv_waived(uuid, boolean)
   TO authenticated, service_role;
 
--- Same as 20261201120000 plus a guard: waived receipts never receive a PV number.
+-- Same as the live fn_issue_expense_pv (incl. salary / online-fee exclusions from
+-- 20261201140103) plus a guard: waived receipts never receive a PV number.
 
 CREATE OR REPLACE FUNCTION public.fn_issue_expense_pv(
   p_receipt_uuid uuid,
@@ -69,6 +70,7 @@ SET search_path = public
 AS $$
 DECLARE
   v_receipt public.expense_receipt%ROWTYPE;
+  v_payment_description text;
   v_prefix text;
   v_year int;
   v_month int;
@@ -107,6 +109,19 @@ BEGIN
 
   IF v_receipt.pv_waived_at IS NOT NULL THEN
     RAISE EXCEPTION 'PV waived for this receipt; switch back to pending first';
+  END IF;
+
+  SELECT btrim(COALESCE(pm.payment_description, ''))
+    INTO v_payment_description
+  FROM public.payment_method pm
+  WHERE pm.payment_uuid = v_receipt.payment_uuid;
+
+  IF v_payment_description = 'หักจากรายได้ - ค่าธรรมเนียมออนไลน์' THEN
+    RAISE EXCEPTION 'online fee deductions cannot receive a PV';
+  END IF;
+
+  IF v_payment_description LIKE '%เงินเดือน%' THEN
+    RAISE EXCEPTION 'salary payments cannot receive a PV';
   END IF;
 
   v_year := EXTRACT(YEAR FROM p_voucher_date)::int;
