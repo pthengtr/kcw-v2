@@ -217,12 +217,10 @@ function chunk<T>(items: T[], size: number): T[][] {
   return groups;
 }
 
-const EXPENSE_BUCKET = "pictures";
-const EXPENSE_FOLDER = "public/expense_receipts";
-
 /**
  * Expense bills already carry their document photos from creation. Count them
- * (read-only) so staff need not re-attach; online expenses treat them as the
+ * (read-only) in one batched DB RPC so staff need not re-attach and the route
+ * never stalls on N+1 Storage list() calls; online expenses treat them as the
  * tax invoice. Failures leave rows untouched — the register still loads.
  */
 async function attachExpenseImages(
@@ -261,19 +259,16 @@ async function attachExpenseImages(
 
     const counts = new Map<string, number>();
     const listable = refs.filter((ref) => meta.get(ref)?.hasImages);
-    for (const group of chunk(listable, 10)) {
-      await Promise.all(
-        group.map(async (ref) => {
-          const listed = await supabase.storage
-            .from(EXPENSE_BUCKET)
-            .list(`${EXPENSE_FOLDER}/${ref}`);
-          if (listed.error) return;
-          const count = (listed.data ?? []).filter(
-            (item) => item.name && !item.name.endsWith("/")
-          ).length;
-          if (count > 0) counts.set(ref, count);
-        })
-      );
+    for (const group of chunk(listable, 500)) {
+      const { data, error } = await supabase.rpc("fn_vat_expense_image_counts", {
+        p_receipt_uuids: group,
+      });
+      if (error) throw error;
+      for (const record of (data ?? []) as Record<string, unknown>[]) {
+        const ref = asString(record.receipt_uuid);
+        const count = asNumber(record.image_count);
+        if (ref && count > 0) counts.set(ref, count);
+      }
     }
 
     return rows.map((row) => {
