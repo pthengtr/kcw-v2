@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useContext, useEffect } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { ExpenseContext, ExpenseContextType } from "../ExpenseProvider";
 import { useParams } from "next/navigation";
 import { DataTable } from "@/components/common/DataTable";
@@ -12,14 +12,20 @@ import {
 } from "./ExpenseVoucherColumn";
 import { createClient } from "@/lib/supabase/client";
 import {
+  EXPENSE_PV_STATUS_FILTER_OPTIONS,
+  EXPENSE_PV_STATUS_LABEL,
+  ExpensePvStatusFilter,
   canPrintExpensePv,
+  getExpensePvStatus,
   isShownOnExpenseVoucherList,
+  matchesExpensePvStatusFilter,
 } from "@/lib/expense/pv-issue";
 import { BILL_CYCLE_DATE, getMonthBasedOn10th } from "@/lib/utils";
 import ExpenseVoucherSearchForm from "./ExpenseVoucherSearchForm";
 import ExpenseVoucherPrintDialog from "./ExpenseVoucherPrintDialog";
 import ExpenseUpdateReceiptButton from "../manage/ExpenseUpdateReceiptButton";
 import ExpenseIssuePvButton from "../manage/ExpenseIssuePvButton";
+import ExpenseWaivePvButton from "../manage/ExpenseWaivePvButton";
 import CommonImageManagerDialog from "@/components/common/CommonImageManagerDialog";
 import { Button } from "@/components/ui/button";
 import { ImageIcon } from "lucide-react";
@@ -46,6 +52,8 @@ export default function ExpenseVoucherTable({
   const { branch }: { branch: UUID } = useParams();
 
   const supabase = createClient();
+  const [pvStatusFilter, setPvStatusFilter] =
+    useState<ExpensePvStatusFilter>("all");
 
   const getVouchers = useCallback(
     async function (branch: UUID) {
@@ -101,6 +109,7 @@ export default function ExpenseVoucherTable({
 
   const newVouchers = expenseVouchers
     .filter((voucher) => isShownOnExpenseVoucherList(voucher))
+    .filter((voucher) => matchesExpensePvStatusFilter(voucher, pvStatusFilter))
     .map((obj) => {
       const taxOnly =
         (obj.total_amount - obj.discount - obj.tax_exempt) * (obj.vat / 100);
@@ -119,6 +128,7 @@ export default function ExpenseVoucherTable({
         receipt_number: obj.receipt_number.slice(-13),
         totalNet,
         voucherId: obj.pv_number ?? "",
+        pvStatusLabel: EXPENSE_PV_STATUS_LABEL[getExpensePvStatus(obj)],
         voucher_date: voucher_date,
       };
     });
@@ -164,6 +174,26 @@ export default function ExpenseVoucherTable({
               />
             </div>
 
+            <div className="flex items-center gap-2 pl-4">
+              <label htmlFor="pv-status-filter" className="text-sm">
+                สถานะ
+              </label>
+              <select
+                id="pv-status-filter"
+                className="border-input bg-background h-9 rounded-md border px-2 text-sm"
+                value={pvStatusFilter}
+                onChange={(e) =>
+                  setPvStatusFilter(e.target.value as ExpensePvStatusFilter)
+                }
+              >
+                {EXPENSE_PV_STATUS_FILTER_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="flex-1 flex items-center justify-end gap-4">
               {selectedVoucher && (
                 <>
@@ -184,6 +214,11 @@ export default function ExpenseVoucherTable({
                     }
                   />
                   <ExpenseIssuePvButton
+                    canIssuePv
+                    size="sm"
+                    receipt={selectedVoucher}
+                  />
+                  <ExpenseWaivePvButton
                     canIssuePv
                     size="sm"
                     receipt={selectedVoucher}

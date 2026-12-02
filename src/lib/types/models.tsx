@@ -29,6 +29,8 @@ export type ExpenseReceiptType = {
    * normal voucher list (soft-cancel).
    */
   pv_cancelled_at?: string | null;
+  /** Staff chose not to issue a PV; cleared to return to pending. No PV number while set. */
+  pv_waived_at?: string | null;
   ref_receipt_uuid?: UUID | undefined;
   expense_receipt?: ExpenseReceiptType | undefined;
 };

@@ -7,6 +7,10 @@ import {
   hasActiveExpensePv,
   hasCancelledExpensePv,
   hasExpensePaymentDate,
+  canToggleExpensePvWaived,
+  getExpensePvStatus,
+  isExpensePvWaived,
+  matchesExpensePvStatusFilter,
   isPvSeriesAllowed,
   isOnlineFeeDeductionPayment,
   isShownOnExpenseVoucherList,
@@ -326,5 +330,43 @@ describe("isShownOnExpenseVoucherList", () => {
         pv_number: "PV6911999",
       })
     ).toBe(false);
+  });
+});
+
+describe("PV waived status (ไม่ออกใบสำคัญจ่าย)", () => {
+  const waived = { pv_waived_at: "2026-12-02T00:00:00Z" };
+
+  it("classifies pending / issued / waived; legacy rows are pending", () => {
+    expect(getExpensePvStatus({})).toBe("pending");
+    expect(getExpensePvStatus({ pv_waived_at: null })).toBe("pending");
+    expect(getExpensePvStatus({ pv_number: "PV6911001" })).toBe("issued");
+    expect(getExpensePvStatus(waived)).toBe("waived");
+    expect(isExpensePvWaived(waived)).toBe(true);
+  });
+
+  it("an issued PV wins over a stale waived flag", () => {
+    expect(getExpensePvStatus({ ...waived, pv_number: "PV6911001" })).toBe(
+      "issued"
+    );
+  });
+
+  it("filters: waived rows leave รอออก", () => {
+    expect(matchesExpensePvStatusFilter(waived, "pending")).toBe(false);
+    expect(matchesExpensePvStatusFilter(waived, "waived")).toBe(true);
+    expect(matchesExpensePvStatusFilter({}, "pending")).toBe(true);
+    expect(matchesExpensePvStatusFilter({}, "waived")).toBe(false);
+    expect(matchesExpensePvStatusFilter(waived, "all")).toBe(true);
+    expect(
+      matchesExpensePvStatusFilter({ pv_number: "PV6911001" }, "issued")
+    ).toBe(true);
+  });
+
+  it("blocks issuing while waived but allows toggling", () => {
+    expect(canManuallyIssueExpensePv(waived)).toBe(false);
+    expect(canToggleExpensePvWaived(waived)).toBe(true);
+    expect(canToggleExpensePvWaived({})).toBe(true);
+    expect(canToggleExpensePvWaived({ pv_number: "PV6911001" })).toBe(false);
+    expect(canToggleExpensePvWaived({ doc_type: "CREDIT_NOTE" })).toBe(false);
+    expect(canManuallyIssueExpensePv({})).toBe(true);
   });
 });
