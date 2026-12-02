@@ -12,3 +12,5 @@ create table if not exists ops.vat_line_expense_invoice_images (
 alter table ops.vat_line_expense_invoice_images enable row level security;
 
 grant select, insert, update, delete on ops.vat_line_expense_invoice_images to service_role;
+
+notify pgrst, 'reload schema';
