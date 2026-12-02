@@ -218,6 +218,35 @@ function chunk<T>(items: T[], size: number): T[][] {
 }
 
 /**
+ * General expense lines: how many original images staff picked as the tax
+ * invoice, keyed by line_key. A failure only hides the picks (register still loads).
+ */
+async function fetchExpenseInvoicePicks(
+  supabase: SupabaseClient,
+  rows: VatRegisterRow[]
+): Promise<Map<string, number>> {
+  const picked = new Map<string, number>();
+  const keys = [...new Set(rows.map((row) => row.line_key))];
+  try {
+    for (const group of chunk(keys, 100)) {
+      const { data, error } = await supabase
+        .schema("ops")
+        .from("vat_line_expense_invoice_images")
+        .select("line_key")
+        .in("line_key", group);
+      if (error) throw error;
+      for (const record of (data ?? []) as Record<string, unknown>[]) {
+        const key = asString(record.line_key);
+        picked.set(key, (picked.get(key) ?? 0) + 1);
+      }
+    }
+  } catch (error) {
+    console.error("vat register fetchExpenseInvoicePicks", error);
+  }
+  return picked;
+}
+
+/**
  * Expense bills already carry their document photos from creation. Count them
  * (read-only) in one batched DB RPC so staff need not re-attach and the route
  * never stalls on N+1 Storage list() calls; online expenses treat them as the
@@ -271,12 +300,18 @@ async function attachExpenseImages(
       }
     }
 
+    const picked = await fetchExpenseInvoicePicks(
+      supabase,
+      rows.filter((row) => row.source === "expense" && row.source_ref)
+    );
+
     return rows.map((row) => {
       if (row.source !== "expense" || !row.source_ref) return row;
       return {
         ...row,
         expense_image_count: counts.get(row.source_ref) ?? 0,
         expense_images_as_invoice: meta.get(row.source_ref)?.online === true,
+        expense_invoice_image_count: picked.get(row.line_key) ?? 0,
       };
     });
   } catch (error) {

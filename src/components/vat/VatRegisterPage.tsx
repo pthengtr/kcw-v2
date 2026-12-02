@@ -1264,6 +1264,8 @@ function LineDialog({
   const [afterVat, setAfterVat] = useState("");
   const [files, setFiles] = useState<VatRegisterFile[]>([]);
   const [expenseFiles, setExpenseFiles] = useState<VatExpenseImage[]>([]);
+  const [expenseInvoiceNames, setExpenseInvoiceNames] = useState<string[]>([]);
+  const [expensePending, setExpensePending] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [billTarget, setBillTarget] = useState<SalesBillTarget | null>(null);
@@ -1279,11 +1281,14 @@ function LineDialog({
     const json = (await res.json()) as {
       files?: VatRegisterFile[];
       expenseFiles?: VatExpenseImage[];
+      expenseInvoiceNames?: string[];
       error?: string;
     };
     if (!res.ok) throw new Error(json.error || "โหลดไฟล์ไม่สำเร็จ");
     setFiles(json.files ?? []);
     setExpenseFiles(json.expenseFiles ?? []);
+    setExpenseInvoiceNames(json.expenseInvoiceNames ?? []);
+    setExpensePending([]);
   }, []);
 
   useEffect(() => {
@@ -1303,6 +1308,8 @@ function LineDialog({
     setMessage(null);
     setFiles([]);
     setExpenseFiles([]);
+    setExpenseInvoiceNames([]);
+    setExpensePending([]);
     setBillTarget(null);
     setExpenseOpen(false);
     setToDocno(null);
@@ -1534,6 +1541,32 @@ function LineDialog({
       });
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "อัปโหลดไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Mark or unmark original expense images as the tax invoice (source files stay put). */
+  async function setExpenseInvoice(names: string[], use: boolean) {
+    if (!row || names.length === 0) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/vat/register/${row.line_key}/expense-invoice`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reportMonth: row.report_month, names, use }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "บันทึกไม่สำเร็จ");
+      const next = use
+        ? [...new Set([...expenseInvoiceNames, ...names])]
+        : expenseInvoiceNames.filter((name) => !names.includes(name));
+      setExpenseInvoiceNames(next);
+      setExpensePending((prev) => prev.filter((name) => !names.includes(name)));
+      onSaved(row.line_key, { expense_invoice_image_count: next.length });
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
     } finally {
       setBusy(false);
     }
@@ -1864,18 +1897,80 @@ function LineDialog({
                 }
               >
                 <h3 className="text-sm font-medium">รูปค่าใช้จ่ายเดิม</h3>
-                <div className="flex flex-wrap gap-2">
-                  {expenseFiles.map((file) => (
-                    <a key={file.name} href={file.url} target="_blank" rel="noreferrer">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={file.url}
-                        alt={file.name}
-                        className="h-20 w-20 rounded border object-cover"
-                      />
-                    </a>
-                  ))}
+                {row.expense_images_as_invoice ? (
+                  <p className="text-xs text-slate-600">
+                    ค่าใช้จ่ายออนไลน์ — ใช้รูปเดิมเป็นใบกำกับโดยอัตโนมัติ
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap gap-3">
+                  {expenseFiles.map((file) => {
+                    const used =
+                      row.expense_images_as_invoice ||
+                      expenseInvoiceNames.includes(file.name);
+                    const canPick = !readOnly && !row.expense_images_as_invoice;
+                    return (
+                      <div key={file.name} className="grid w-20 gap-1">
+                        <a href={file.url} target="_blank" rel="noreferrer">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={file.url}
+                            alt={file.name}
+                            className={cn(
+                              "h-20 w-20 rounded border object-cover",
+                              used && "border-emerald-500 ring-1 ring-emerald-500"
+                            )}
+                          />
+                        </a>
+                        {used ? (
+                          <span className="text-xs font-medium text-emerald-700">ใบกำกับ</span>
+                        ) : (
+                          <span className="text-xs text-slate-500">มีรูปเอกสาร</span>
+                        )}
+                        {canPick && used ? (
+                          <button
+                            type="button"
+                            className="text-left text-xs text-slate-600 underline disabled:opacity-50"
+                            disabled={busy}
+                            onClick={() => void setExpenseInvoice([file.name], false)}
+                          >
+                            ยกเลิก
+                          </button>
+                        ) : null}
+                        {canPick && !used ? (
+                          <label className="flex items-center gap-1 text-xs text-slate-600">
+                            <Checkbox
+                              checked={expensePending.includes(file.name)}
+                              disabled={busy}
+                              aria-label={`เลือก ${file.name}`}
+                              onCheckedChange={(value) =>
+                                setExpensePending((prev) =>
+                                  value === true
+                                    ? [...prev, file.name]
+                                    : prev.filter((name) => name !== file.name)
+                                )
+                              }
+                            />
+                            เลือก
+                          </label>
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
+                {!readOnly && !row.expense_images_as_invoice ? (
+                  <div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy || expensePending.length === 0}
+                      onClick={() => void setExpenseInvoice(expensePending, true)}
+                    >
+                      ใช้เป็นใบกำกับ
+                      {expensePending.length > 0 ? ` (${expensePending.length})` : ""}
+                    </Button>
+                  </div>
+                ) : null}
               </section>
             ) : null}
 

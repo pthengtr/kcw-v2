@@ -18,6 +18,7 @@ import {
   vatBillDrill,
   vatLineKey,
   vatDocumentsComplete,
+  vatInvoiceCount,
   vatInvoiceLabel,
   vatRegisterInDateRange,
   vatRegisterKpiMatch,
@@ -604,6 +605,35 @@ describe("expense images as documents", () => {
     expect(vatInvoiceLabel({ invoice_count: 2, expense_image_count: 1 })).toBe("ใบกำกับ 2");
     expect(vatInvoiceLabel({ invoice_count: 0, expense_image_count: 3 })).toBe("มีรูปเอกสาร 3");
     expect(vatInvoiceLabel({ invoice_count: 0 })).toBe("ยังไม่มีเอกสาร");
+  });
+
+  it("shows ใบกำกับ for online expense images and picked general images", () => {
+    expect(
+      vatInvoiceLabel({ invoice_count: 0, expense_image_count: 1, expense_images_as_invoice: true })
+    ).toBe("ใบกำกับ 1");
+    expect(
+      vatInvoiceLabel({ invoice_count: 0, expense_image_count: 3, expense_invoice_image_count: 2 })
+    ).toBe("ใบกำกับ 2");
+    expect(
+      vatInvoiceLabel({ invoice_count: 0, expense_image_count: 3, expense_invoice_image_count: 0 })
+    ).toBe("มีรูปเอกสาร 3");
+  });
+
+  it("completes a general expense once images are picked, counting the bill once", () => {
+    const general = { ...base, expense_image_count: 2, expense_images_as_invoice: false };
+    const picked = { ...general, expense_invoice_image_count: 1 };
+    expect(vatDocumentsComplete(general)).toBe(false);
+    expect(vatDocumentsComplete(picked)).toBe(true);
+    // Uploaded invoice plus picked image: still one complete bill.
+    const both = { ...picked, invoice_count: 1 };
+    expect(vatInvoiceCount(both)).toBe(2);
+    expect(vatRegisterKpiMatch(both, "missing_invoice")).toBe(false);
+    const summary = summarizeVatRegister([general, picked, both]);
+    expect(summary.complete).toBe(2);
+    expect(summary.missingInvoices).toBe(1);
+    expect(summary.missingInvoiceAmount).toBe(621);
+    // A stale pick never exceeds the images that still exist.
+    expect(vatInvoiceCount({ ...general, expense_image_count: 0, expense_invoice_image_count: 2 })).toBe(0);
   });
 
   it("counts original images as the invoice for online expenses only", () => {
