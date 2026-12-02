@@ -1,6 +1,7 @@
 import {
   asNumber,
   asString,
+  isExternalTransferFlagged,
   isRecord,
   paymentCashList,
   paymentChangeList,
@@ -25,6 +26,13 @@ export type TigerPayDailyBill = {
   posBillNumber: string | null;
   submittedByName: string | null;
   at: string | null;
+  /** Set for paymentType "external_transfer" (โอนนอกระบบ). */
+  externalTransfer?: {
+    id: string;
+    slipPath: string | null;
+    flagged: boolean;
+    slipAmount: number | null;
+  };
 };
 
 export type TigerPayDailyFloor = {
@@ -163,6 +171,10 @@ export type TigerPayDailyRollup = {
   vouchers: TigerPayDailyVoucher[];
   voucherUsedCount: number;
   voucherUsedAmount: number;
+  /** โอนนอกระบบ: bank transfer outside Tiger. In billed, never in machine cash. */
+  externalTransferIn: number;
+  externalTransferCount: number;
+  externalTransferFlaggedCount: number;
   voucherCancelledCount: number;
   voucherPendingCount: number;
   /** Chatbot เบิกเงิน / expense cash withdrawn from the Tiger cashbox. */
@@ -429,6 +441,19 @@ export type TigerPayCloudQrRow = {
   paid_at: string | null;
 };
 
+export type TigerPayExternalTransferRow = {
+  id: string | null;
+  pos_bill_number: string | null;
+  bill_amount: number | string | null;
+  slip_amount?: number | string | null;
+  amount_match?: boolean | null;
+  ai_status?: string | null;
+  slip_path?: string | null;
+  status: string | null;
+  submitted_by_name: string | null;
+  created_at: string | null;
+};
+
 export function rollupTigerPayDay(input: {
   date: string;
   shopCode: string;
@@ -436,6 +461,7 @@ export function rollupTigerPayDay(input: {
   attempts?: DailyAttempt[];
   vouchers?: DailyVoucher[];
   cloudQrRows?: TigerPayCloudQrRow[];
+  externalTransferRows?: TigerPayExternalTransferRow[];
   expenseCashRequests?: DailyExpenseCashRequest[];
 }): TigerPayDailyRollup {
   const rows = input.transactions.filter((row) => {
@@ -622,6 +648,59 @@ export function rollupTigerPayDay(input: {
     });
   }
 
+  let externalTransferIn = 0;
+  let externalTransferCount = 0;
+  let externalTransferFlaggedCount = 0;
+  for (const transfer of input.externalTransferRows ?? []) {
+    if ((transfer.status ?? "recorded").trim().toLowerCase() !== "recorded") {
+      continue;
+    }
+    const at = transfer.created_at;
+    if (bizDayOf({ tiger_created_at: at ?? null }) !== input.date) continue;
+    const amount = money(transfer.bill_amount);
+    const flagged = isExternalTransferFlagged(transfer);
+    externalTransferCount += 1;
+    externalTransferIn = roundMoney(externalTransferIn + amount);
+    if (flagged) externalTransferFlaggedCount += 1;
+    // Counts toward billed / POS totals, but never cashIn / qrPromptpayIn:
+    // the money did not touch the Tiger machine.
+    successCount += 1;
+    billed += amount;
+    posBilled += amount;
+    const mix = methodMap.get("external_transfer") ?? { count: 0, baht: 0 };
+    mix.count += 1;
+    mix.baht += amount;
+    methodMap.set("external_transfer", mix);
+    if (at) {
+      const hour = Number(bangkokHourFmt.format(new Date(at)));
+      if (Number.isFinite(hour) && hourly[hour]) {
+        hourly[hour].billed += amount;
+        hourly[hour].count += 1;
+      }
+    }
+    bills.push({
+      tigerPaymentId: null,
+      paymentNo: transfer.id,
+      paymentType: "external_transfer",
+      status: "success",
+      amount,
+      posAmount: amount,
+      cashFloorRemainder: 0,
+      totalPay: amount,
+      changeAmount: 0,
+      posBillNumber: transfer.pos_bill_number ?? null,
+      submittedByName: transfer.submitted_by_name ?? null,
+      at,
+      externalTransfer: {
+        id: transfer.id ?? "",
+        slipPath: transfer.slip_path ?? null,
+        flagged,
+        slipAmount:
+          transfer.slip_amount == null ? null : money(transfer.slip_amount),
+      },
+    });
+  }
+
   const vouchersForDay = (input.vouchers ?? []).filter((row) => {
     return (
       bizDayOf({ created_at: row.created_at ?? null }) === input.date ||
@@ -749,6 +828,9 @@ export function rollupTigerPayDay(input: {
     vouchers: voucherRows.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "")),
     voucherUsedCount: voucherUsed.length,
     voucherUsedAmount,
+    externalTransferIn,
+    externalTransferCount,
+    externalTransferFlaggedCount,
     voucherCancelledCount: voucherCancelled.length,
     voucherPendingCount: voucherPending.length,
     expenseCash: expenseCash.sort((a, b) =>

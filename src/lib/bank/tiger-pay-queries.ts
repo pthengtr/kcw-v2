@@ -7,6 +7,7 @@ import {
   sumKbankQrPaid,
   type TigerPayCashSnapshot,
   type TigerPayDailyClose,
+  type TigerPayExternalTransferRow,
   type TigerPayKbankQrMonth,
 } from "@/lib/bank/tiger-pay-daily";
 import { isNumericSearch } from "@/lib/bank/tiger-pay-format";
@@ -15,8 +16,11 @@ import {
   KNOWN_STATUSES,
   PENDING_STATUSES,
   TIGER_PAY_EVENT_COLUMNS,
+  TIGER_PAY_EXTERNAL_TRANSFER_COLUMNS,
   TIGER_PAY_LIST_COLUMNS,
   TIGER_PAY_TRANSACTION_COLUMNS,
+  type TigerPayExternalTransfer,
+  type TigerPayExternalTransferQuery,
   type TigerPaySortField,
   type TigerPayStatusGroup,
   type TigerPaySummary,
@@ -553,4 +557,83 @@ export async function getTigerPayKbankQrMonthSum(
   }
 
   return { yearMonth: window.yearMonth, ...sumKbankQrPaid(rows) };
+}
+
+export async function getTigerPayExternalTransfersForWindow(
+  supabase: SupabaseClient,
+  input: { fromIso: string; toIso: string }
+): Promise<TigerPayExternalTransferRow[]> {
+  const { data, error } = await tigerPay(supabase)
+    .from("external_transfer")
+    .select(
+      "id,pos_bill_number,bill_amount,slip_amount,amount_match,ai_status,slip_path,status,submitted_by_name,created_at"
+    )
+    .eq("status", "recorded")
+    .gte("created_at", input.fromIso)
+    .lt("created_at", input.toIso)
+    .order("created_at", { ascending: false })
+    .limit(1000);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as unknown) as TigerPayExternalTransferRow[];
+}
+
+function bangkokDayStartIso(day: string): string {
+  return `${day}T00:00:00+07:00`;
+}
+
+export async function searchTigerPayExternalTransfers(
+  supabase: SupabaseClient,
+  input: TigerPayExternalTransferQuery = {}
+): Promise<QueryResult<TigerPayExternalTransfer>> {
+  const page = Math.max(1, input.page ?? 1);
+  const pageSize = Math.min(200, Math.max(1, input.pageSize ?? 50));
+  const offset = (page - 1) * pageSize;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let query: any = tigerPay(supabase)
+    .from("external_transfer")
+    .select(TIGER_PAY_EXTERNAL_TRANSFER_COLUMNS, { count: "exact" });
+
+  const term = input.search?.trim();
+  if (term) {
+    const escaped = term.replace(/[,()]/g, " ");
+    const pattern = `%${escaped}%`;
+    const parts = [
+      `pos_bill_number.ilike.${pattern}`,
+      `ai_reference.ilike.${pattern}`,
+      `submitted_by_name.ilike.${pattern}`,
+      `note.ilike.${pattern}`,
+    ];
+    const numeric = term.replace(/[,฿\s]/g, "");
+    if (numeric !== "" && Number.isFinite(Number(numeric))) {
+      parts.push(`bill_amount.eq.${numeric}`, `slip_amount.eq.${numeric}`);
+    }
+    query = query.or(parts.join(","));
+  }
+  if (input.fromDay) query = query.gte("created_at", bangkokDayStartIso(input.fromDay));
+  if (input.toDay) {
+    const next = new Date(`${input.toDay}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    query = query.lt(
+      "created_at",
+      bangkokDayStartIso(next.toISOString().slice(0, 10))
+    );
+  }
+  if (input.flaggedOnly) {
+    query = query.eq("status", "recorded").or("amount_match.eq.false,ai_status.neq.ok");
+  } else if (input.includeCancelled === false) {
+    query = query.eq("status", "recorded");
+  }
+
+  const { data, error, count } = await query
+    .order("created_at", { ascending: false })
+    .range(offset, offset + pageSize - 1);
+  if (error) throw new Error(error.message);
+
+  return {
+    rows: ((data ?? []) as unknown) as TigerPayExternalTransfer[],
+    count: count ?? null,
+    page,
+    pageSize,
+  };
 }

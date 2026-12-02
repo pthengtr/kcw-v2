@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isExternalTransferFlagged,
   parseDenomList,
   paymentCashList,
   paymentChangeList,
@@ -767,5 +768,118 @@ describe("KBANK QR month total", () => {
       ])
     ).toEqual({ total: 120.6, count: 3 });
     expect(formatThaiMonth("2026-09")).toContain("2569");
+  });
+});
+
+describe("external transfer (โอนนอกระบบ)", () => {
+  const cashTxn = txn({
+    tiger_payment_id: 1,
+    payment_no: "PA1",
+    payment_type: "cash",
+    status: "success",
+    amount: 100,
+    total_pay: 100,
+    tiger_created_at: "2026-12-02T10:00:00+07:00",
+    payload: {},
+  });
+
+  it("flags mismatch, unreadable and unavailable slips; ignores cancelled", () => {
+    expect(
+      isExternalTransferFlagged({ status: "recorded", amount_match: true, ai_status: "ok" })
+    ).toBe(false);
+    expect(
+      isExternalTransferFlagged({ status: "recorded", amount_match: false, ai_status: "ok" })
+    ).toBe(true);
+    expect(
+      isExternalTransferFlagged({ status: "recorded", amount_match: false, ai_status: "unavailable" })
+    ).toBe(true);
+    expect(
+      isExternalTransferFlagged({ status: "cancelled", amount_match: false, ai_status: "ok" })
+    ).toBe(false);
+  });
+
+  it("counts toward billed but not cash, QR or machine net", () => {
+    const base = rollupTigerPayDay({
+      date: "2026-12-02",
+      shopCode: "1",
+      transactions: [cashTxn],
+    });
+    const rollup = rollupTigerPayDay({
+      date: "2026-12-02",
+      shopCode: "1",
+      transactions: [cashTxn],
+      externalTransferRows: [
+        {
+          id: "x1",
+          pos_bill_number: "B1",
+          bill_amount: 250,
+          slip_amount: 250,
+          amount_match: true,
+          ai_status: "ok",
+          slip_path: "public/tiger_pay/external_transfer/2026-12-02/x1.jpg",
+          status: "recorded",
+          submitted_by_name: "Ops",
+          created_at: "2026-12-02T11:00:00+07:00",
+        },
+        {
+          id: "x2",
+          pos_bill_number: "B2",
+          bill_amount: 40.5,
+          slip_amount: 40,
+          amount_match: false,
+          ai_status: "ok",
+          status: "recorded",
+          submitted_by_name: "Ops",
+          created_at: "2026-12-02T12:00:00+07:00",
+        },
+        {
+          id: "x3",
+          pos_bill_number: "B3",
+          bill_amount: 999,
+          amount_match: true,
+          ai_status: "ok",
+          status: "cancelled",
+          submitted_by_name: "Ops",
+          created_at: "2026-12-02T12:30:00+07:00",
+        },
+        {
+          id: "x4",
+          pos_bill_number: "B4",
+          bill_amount: 500,
+          amount_match: true,
+          ai_status: "ok",
+          status: "recorded",
+          submitted_by_name: "Ops",
+          created_at: "2026-12-01T12:00:00+07:00",
+        },
+      ],
+    });
+
+    expect(rollup.externalTransferIn).toBe(290.5);
+    expect(rollup.externalTransferCount).toBe(2);
+    expect(rollup.externalTransferFlaggedCount).toBe(1);
+    expect(rollup.billed).toBe(base.billed + 290.5);
+    expect(rollup.cashIn).toBe(base.cashIn);
+    expect(rollup.qrPromptpayIn).toBe(base.qrPromptpayIn);
+    expect(rollup.settledNet).toBe(base.settledNet);
+    expect(rollup.methodMix.find((m) => m.key === "external_transfer")).toEqual({
+      key: "external_transfer",
+      count: 2,
+      baht: 290.5,
+    });
+    const rows = rollup.bills.filter((b) => b.paymentType === "external_transfer");
+    expect(rows).toHaveLength(2);
+    expect(rows.find((b) => b.externalTransfer?.id === "x2")?.externalTransfer?.flagged).toBe(true);
+    expect(rollup.hourly[11].billed).toBe(250);
+  });
+
+  it("defaults to zero when no external transfers are passed", () => {
+    const rollup = rollupTigerPayDay({
+      date: "2026-12-02",
+      shopCode: "1",
+      transactions: [],
+    });
+    expect(rollup.externalTransferIn).toBe(0);
+    expect(rollup.externalTransferCount).toBe(0);
   });
 });

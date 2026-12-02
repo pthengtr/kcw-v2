@@ -173,6 +173,7 @@ describe("Tiger Pay report page layout", () => {
     expect(TIGER_PAY_REPORT_NOTES.map((note) => note.term)).toEqual([
       "เงินสดรับเข้า",
       "QR / PromptPay",
+      "โอนนอกระบบ",
       "เงินถอนออก",
       "จ่ายคืนลูกค้า (CN)",
       "เบิกเงิน (แชทบอท)",
