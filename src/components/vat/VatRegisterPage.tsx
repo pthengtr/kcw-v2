@@ -25,7 +25,6 @@ import {
 } from "lucide-react";
 
 import { formatBaht, formatCount } from "@/lib/bi/sales-format";
-import SalesKpiCard from "@/components/bi/sales/SalesKpiCard";
 import SalesBillDetailDialog, {
   type SalesBillTarget,
 } from "@/components/sales/SalesBillDetailDialog";
@@ -183,10 +182,13 @@ function vatCell(id: VatRegisterColumnId, row: VatRegisterRow, index: number): R
     case "after": {
       const value =
         id === "before" ? row.before_vat : id === "vat" ? row.vat : row.after_vat;
-      if (!row.amount_overridden) return formatBaht(value, true);
+      const negative = value < 0 ? "text-red-600" : undefined;
+      if (!row.amount_overridden) {
+        return <span className={negative}>{formatBaht(value, true)}</span>;
+      }
       return (
         <span className="inline-flex flex-col items-end leading-tight">
-          <span>{formatBaht(value, true)}</span>
+          <span className={negative}>{formatBaht(value, true)}</span>
           <span className="text-[11px] text-amber-700">แก้ตามเอกสาร</span>
         </span>
       );
@@ -298,7 +300,13 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   }, [columnsHydrated, hiddenColumns]);
 
   const sheets = useMemo(() => {
-    const observed = Array.from(new Set(rows.map((row) => row.sheet)));
+    const observed = Array.from(
+      new Set(
+        rows
+          .filter((row) => side === "ALL" || row.side === side)
+          .map((row) => row.sheet)
+      )
+    );
     return vatRegisterSheetTabs({ sheets: observed, side, branch });
   }, [rows, side, branch]);
 
@@ -310,9 +318,12 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const hasSheetSelection = vatSheetSelectionHasAny(selectedSheets);
 
   const sheetRows = useMemo(() => {
-    const filtered = filterVatRegisterBySheets(rows, selectedSheets);
+    const filtered = filterVatRegisterBySheets(
+      side === "ALL" ? rows : rows.filter((row) => row.side === side),
+      selectedSheets
+    );
     return [...filtered].sort(compareVatRegisterRows);
-  }, [rows, selectedSheets]);
+  }, [rows, selectedSheets, side]);
 
   const datedRows = useMemo(
     () =>
@@ -569,66 +580,67 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
         />
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
-          <button
-            type="button"
-            className="flex items-center gap-1 text-left text-sm font-medium text-slate-900"
-            aria-expanded={kpiOpen}
-            onClick={() => setKpiOpen((open) => !open)}
-          >
-            สรุปเดือนนี้
-            <ChevronDown
-              className={cn("h-4 w-4 text-slate-500 transition-transform", kpiOpen && "rotate-180")}
-            />
-          </button>
-          <dl
-            className="grid w-full grid-cols-2 gap-x-6 gap-y-1 text-sm sm:flex sm:w-auto sm:flex-wrap sm:justify-end"
-            aria-label="ยอดรวมตามตัวกรอง"
-          >
-            <SummaryFigure label="จำนวนรายการ" value={formatCount(totals.used)} />
-            <SummaryFigure label="มูลค่าก่อน VAT" value={formatBaht(totals.before, true)} amount={totals.before} />
-            <SummaryFigure label="ภาษีมูลค่าเพิ่ม" value={formatBaht(totals.vat, true)} amount={totals.vat} />
-            <SummaryFigure label="ยอดสุทธิ" value={formatBaht(totals.after, true)} amount={totals.after} strong />
-          </dl>
-        </div>
+      <section className="border-b border-slate-200 pb-3">
+        <button
+          type="button"
+          className="flex items-center gap-1 text-left text-sm font-medium text-slate-900"
+          aria-expanded={kpiOpen}
+          onClick={() => setKpiOpen((open) => !open)}
+        >
+          สรุปตามตัวกรอง
+          <ChevronDown
+            className={cn("h-4 w-4 text-slate-500 transition-transform", kpiOpen && "rotate-180")}
+          />
+        </button>
+        <dl
+          className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4"
+          aria-label="ยอดรวมตามตัวกรอง"
+        >
+          <SummaryFigure label="จำนวนรายการ" value={formatCount(totals.used)} />
+          <SummaryFigure label="มูลค่าก่อน VAT" value={formatBaht(totals.before, true)} amount={totals.before} />
+          <SummaryFigure label="ภาษีมูลค่าเพิ่ม" value={formatBaht(totals.vat, true)} amount={totals.vat} />
+          <SummaryFigure label="ยอดสุทธิ" value={formatBaht(totals.after, true)} amount={totals.after} strong />
+        </dl>
         {kpiOpen ? (
-          <div className="grid gap-3 border-t border-slate-100 px-3 py-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="mt-2 flex flex-wrap gap-x-1 gap-y-1 border-t border-slate-100 pt-2">
             {showReceipts ? (
-              <KpiFilterCard
+              <KpiFilterChip
                 title="ใบเสร็จที่ยังไม่มี"
                 value={formatCount(kpis.missingReceipts)}
                 hint={formatBaht(kpis.missingReceiptAmount, true)}
-                icon={<Receipt className="h-4 w-4" />}
+                amount={kpis.missingReceiptAmount}
+                icon={<Receipt className="h-3.5 w-3.5" />}
                 pressed={kpi === "missing_receipt"}
                 alert={kpis.missingReceipts > 0}
                 onClick={() => toggleKpi("missing_receipt")}
               />
             ) : null}
-            <KpiFilterCard
+            <KpiFilterChip
               title="ใบกำกับที่ยังไม่มี"
               value={formatCount(kpis.missingInvoices)}
               hint={formatBaht(kpis.missingInvoiceAmount, true)}
-              icon={<FileText className="h-4 w-4" />}
+              amount={kpis.missingInvoiceAmount}
+              icon={<FileText className="h-3.5 w-3.5" />}
               pressed={kpi === "missing_invoice"}
               alert={kpis.missingInvoices > 0}
               onClick={() => toggleKpi("missing_invoice")}
             />
             {showPayment ? (
-              <KpiFilterCard
+              <KpiFilterChip
                 title="ยังไม่จ่าย"
                 value={formatCount(kpis.unpaid)}
                 hint={formatBaht(kpis.unpaidAmount, true)}
-                icon={<Wallet className="h-4 w-4" />}
+                amount={kpis.unpaidAmount}
+                icon={<Wallet className="h-3.5 w-3.5" />}
                 pressed={kpi === "unpaid"}
                 onClick={() => toggleKpi("unpaid")}
               />
             ) : null}
-            <KpiFilterCard
+            <KpiFilterChip
               title="เอกสารครบ"
               value={`${kpis.completePct}%`}
               hint={`${formatCount(kpis.complete)} / ${formatCount(kpis.total)} รายการ`}
-              icon={<BadgeCheck className="h-4 w-4" />}
+              icon={<BadgeCheck className="h-3.5 w-3.5" />}
               pressed={kpi === "complete"}
               onClick={() => toggleKpi("complete")}
             />
@@ -694,13 +706,9 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           </p>
         ) : (
           <>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-              <p className="font-medium">{vatRegisterTotalLabel(totals.used, totals.unused)}</p>
-              <p className="mt-1 text-slate-700">
-                มูลค่า {formatBaht(totals.before, true)} · ภาษี {formatBaht(totals.vat, true)}
-              </p>
-              <p className="font-medium">สุทธิ {formatBaht(totals.after, true)}</p>
-            </div>
+            {totals.unused > 0 ? (
+              <p className="text-xs text-slate-600">{vatRegisterUnusedLabel(totals.unused)}</p>
+            ) : null}
             {pagedVisible.map((row) => {
               const paid = paymentLabel(row);
               return (
@@ -779,9 +787,9 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           <p className="text-sm text-slate-600">
             {loading
               ? "กำลังโหลด…"
-              : visible.length === 0
-                ? "0 รายการ"
-                : vatRegisterTotalLabel(totals.used, totals.unused)}
+              : visible.length > 0 && totals.unused > 0
+                ? vatRegisterUnusedLabel(totals.unused)
+                : null}
           </p>
           <div className="flex items-center gap-2">
             {visible.length > 0 ? (
@@ -923,7 +931,10 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
                         return (
                           <td
                             key={piece.id}
-                            className="px-3 py-2 text-right tabular-nums whitespace-nowrap"
+                            className={cn(
+                              "px-3 py-2 text-right tabular-nums whitespace-nowrap",
+                              totals[piece.id] < 0 && "text-red-600"
+                            )}
                           >
                             {formatBaht(totals[piece.id], true)}
                           </td>
@@ -994,6 +1005,10 @@ function vatRegisterTotalLabel(used: number, unused: number): string {
   return `${usedLabel} · ไม่รวม ${unused.toLocaleString("th-TH")} ที่บัญชีไม่ใช้`;
 }
 
+function vatRegisterUnusedLabel(unused: number): string {
+  return `ไม่รวม ${unused.toLocaleString("th-TH")} รายการที่บัญชีไม่ใช้`;
+}
+
 function AccountingUnusedToggle({
   checked,
   disabled,
@@ -1046,12 +1061,12 @@ function SummaryFigure({
   strong?: boolean;
 }) {
   return (
-    <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+    <div className="min-w-0">
       <dt className="text-xs text-slate-500">{label}</dt>
       <dd
         className={cn(
-          "tabular-nums",
-          strong ? "font-semibold" : "font-medium",
+          "truncate tabular-nums",
+          strong ? "text-2xl font-bold" : "text-xl font-semibold",
           amount != null && amount < 0 ? "text-red-600" : "text-slate-900"
         )}
       >
@@ -1061,10 +1076,11 @@ function SummaryFigure({
   );
 }
 
-function KpiFilterCard({
+function KpiFilterChip({
   title,
   value,
   hint,
+  amount,
   icon,
   pressed,
   alert = false,
@@ -1073,37 +1089,36 @@ function KpiFilterCard({
   title: string;
   value: string;
   hint: string;
+  amount?: number;
   icon: ReactNode;
   pressed: boolean;
   alert?: boolean;
   onClick: () => void;
 }) {
   return (
-    <div
-      role="button"
-      tabIndex={0}
+    <button
+      type="button"
       aria-pressed={pressed}
       onClick={onClick}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onClick();
-        }
-      }}
-      className="cursor-pointer text-left"
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-slate-600 hover:bg-slate-100",
+        pressed && "bg-slate-100 ring-1 ring-slate-900"
+      )}
     >
-      <SalesKpiCard
-        title={title}
-        value={value}
-        hint={hint}
-        icon={icon}
+      <span className="text-slate-500">{icon}</span>
+      <span>{title}</span>
+      <span className={cn("font-semibold tabular-nums", alert ? "text-rose-600" : "text-slate-900")}>
+        {value}
+      </span>
+      <span
         className={cn(
-          "h-full",
-          alert && "border-rose-300",
-          pressed && "ring-2 ring-slate-900"
+          "tabular-nums",
+          amount != null && amount < 0 ? "text-red-600" : "text-slate-500"
         )}
-      />
-    </div>
+      >
+        {hint}
+      </span>
+    </button>
   );
 }
 
