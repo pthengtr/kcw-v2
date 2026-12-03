@@ -141,8 +141,41 @@ const KCW_API_TARGETS: SupportTarget[] = [
     label: "รับสินค้าเข้า",
     href: "/hq-receive/",
     repo: "kcw-api",
-    codeRoots: ["src/hq_receive/", "app/hq_receive_app.py"],
+    codeRoots: [
+      "src/hq_receive/",
+      "app/hq_receive_app.py",
+      "app/routers/hq_receive.py",
+    ],
     notes: "HQ goods receive + invoice AI; HQ-only.",
+    group: "kcw-api",
+  },
+  {
+    source: "kcw-api",
+    id: "hq-transport",
+    label: "รับของขนส่ง",
+    href: "/hq-transport/",
+    repo: "kcw-api",
+    codeRoots: [
+      "src/hq_receive/",
+      "app/hq_receive_app.py",
+      "app/routers/hq_transport.py",
+    ],
+    notes:
+      "HQ transport inbound rounds + proof photos (Supabase Storage); HQ-only.",
+    group: "kcw-api",
+  },
+  {
+    source: "kcw-api",
+    id: "hq-putaway",
+    label: "จัดเก็บสินค้า",
+    href: "/hq-putaway/",
+    repo: "kcw-api",
+    codeRoots: [
+      "src/hq_receive/",
+      "app/hq_receive_app.py",
+      "app/routers/hq_putaway.py",
+    ],
+    notes: "HQ putaway queue + product photo capture; HQ-only.",
     group: "kcw-api",
   },
   {
