@@ -36,6 +36,12 @@ import VatReceiptSheet from "@/components/vat/VatReceiptSheet";
 import { isGeneratedVatBill } from "@/lib/vat/generated-bill";
 import { isOnlineTaxVatBill } from "@/lib/vat/online-bill";
 import {
+  VAT_FILE_ACCEPT_ATTR,
+  isVatUploadCandidate,
+  prepareVatUploadFile,
+  VatUploadPrepareError,
+} from "@/lib/vat/prepare-upload-file";
+import {
   compareVatRegisterRows,
   filterVatRegisterBySheets,
   filterVatRegisterRows,
@@ -1537,7 +1543,11 @@ function LineDialog({
     setBusy(true);
     setMessage(null);
     try {
+      const prepared: File[] = [];
       for (const file of list) {
+        prepared.push(await prepareVatUploadFile(file));
+      }
+      for (const file of prepared) {
         const body = new FormData();
         body.set("kind", kind);
         body.set("file", file);
@@ -1551,9 +1561,13 @@ function LineDialog({
       }
       await loadFiles(row.line_key, row.report_month);
       const invoiceCount =
-        kind === "invoice" ? row.invoice_count + list.length : row.invoice_count;
+        kind === "invoice"
+          ? row.invoice_count + prepared.length
+          : row.invoice_count;
       const receiptCount =
-        kind === "receipt" ? row.receipt_count + list.length : row.receipt_count;
+        kind === "receipt"
+          ? row.receipt_count + prepared.length
+          : row.receipt_count;
       const uploadedAt = new Date().toISOString();
       const acctYm = vatAccountingMonth({
         docMonth: row.doc_month,
@@ -1570,7 +1584,13 @@ function LineDialog({
         accounting_month: acctYm ? monthStartIso(acctYm) : row.accounting_month,
       });
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "อัปโหลดไม่สำเร็จ");
+      const message =
+        err instanceof VatUploadPrepareError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "อัปโหลดไม่สำเร็จ";
+      setMessage(message);
     } finally {
       setBusy(false);
     }
@@ -1904,6 +1924,7 @@ function LineDialog({
                 readOnly={readOnly}
                 busy={busy}
                 onUpload={(file) => void upload("invoice", file)}
+                onReject={(reason) => setMessage(reason)}
                 onDelete={(id) => void removeFile(id, "invoice")}
               />
             )}
@@ -1914,6 +1935,7 @@ function LineDialog({
                 readOnly={readOnly}
                 busy={busy}
                 onUpload={(file) => void upload("receipt", file)}
+                onReject={(reason) => setMessage(reason)}
                 onDelete={(id) => void removeFile(id, "receipt")}
               />
             ) : null}
@@ -2149,29 +2171,6 @@ function ExpenseLinesDialog({
   );
 }
 
-const VAT_FILE_ACCEPT_ATTR =
-  "image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf";
-
-function isVatUploadFile(file: File): boolean {
-  const type = (file.type || "").toLowerCase();
-  if (
-    type === "image/jpeg" ||
-    type === "image/png" ||
-    type === "image/webp" ||
-    type === "application/pdf"
-  ) {
-    return true;
-  }
-  const name = file.name.toLowerCase();
-  return (
-    name.endsWith(".jpg") ||
-    name.endsWith(".jpeg") ||
-    name.endsWith(".png") ||
-    name.endsWith(".webp") ||
-    name.endsWith(".pdf")
-  );
-}
-
 function FileGroup({
   title,
   files,
@@ -2179,6 +2178,7 @@ function FileGroup({
   allowUpload = true,
   busy,
   onUpload,
+  onReject,
   onDelete,
 }: {
   title: string;
@@ -2187,6 +2187,7 @@ function FileGroup({
   allowUpload?: boolean;
   busy: boolean;
   onUpload: (files: File | File[] | undefined) => void;
+  onReject?: (reason: string) => void;
   onDelete: (id: string) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -2197,11 +2198,23 @@ function FileGroup({
   const takeFiles = useCallback(
     (list: FileList | File[] | null | undefined) => {
       if (!canUpload || busy || !list) return;
-      const accepted = Array.from(list).filter(isVatUploadFile);
-      if (accepted.length === 0) return;
+      const picked = Array.from(list);
+      if (picked.length === 0) return;
+      const accepted = picked.filter(isVatUploadCandidate);
+      if (accepted.length === 0) {
+        onReject?.(
+          "รองรับเฉพาะรูปภาพ (JPG, PNG, WEBP, HEIC) หรือ PDF จากมือถือหรือเครื่อง"
+        );
+        return;
+      }
+      if (accepted.length < picked.length) {
+        onReject?.(
+          `ข้าม ${picked.length - accepted.length} ไฟล์ที่ไม่รองรับ — จะอัปโหลดเฉพาะรูปหรือ PDF`
+        );
+      }
       onUpload(accepted.length === 1 ? accepted[0] : accepted);
     },
-    [busy, canUpload, onUpload],
+    [busy, canUpload, onReject, onUpload],
   );
 
   const openPicker = useCallback(() => {
@@ -2284,8 +2297,7 @@ function FileGroup({
             disabled={busy}
             onClick={(event) => event.stopPropagation()}
             onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) onUpload(file);
+              takeFiles(event.target.files);
               event.target.value = "";
             }}
           />
@@ -2302,11 +2314,11 @@ function FileGroup({
                 {dragging
                   ? "วางไฟล์ที่นี่"
                   : busy
-                    ? "กำลังอัปโหลด…"
-                    : "ลากวางไฟล์ หรือเลือกจากเครื่อง"}
+                    ? "กำลังเตรียม/อัปโหลด…"
+                    : "ลากวางไฟล์ หรือเลือกจากมือถือ/เครื่อง"}
               </p>
               <p className="text-xs text-slate-500">
-                รองรับ JPG, PNG, WEBP, PDF — เลือกได้หลายไฟล์
+                รองรับ JPG, PNG, WEBP, HEIC, PDF — แปลง HEIC และลดขนาดอัตโนมัติ
               </p>
             </div>
             <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-center">
