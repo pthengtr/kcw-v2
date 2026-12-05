@@ -5,29 +5,26 @@ import { requireVatRegisterRead, requireVatRegisterWrite } from "@/lib/vat/acces
 import { isIssuedToBill, monthStartIso } from "@/lib/vat/register";
 import { findVatRegisterLine } from "@/lib/vat/register-queries";
 import type { VatExpenseImage, VatFileKind, VatRegisterFile } from "@/lib/vat/register";
+import {
+  VAT_UPLOAD_MAX_BYTES,
+  sniffVatUploadBytes,
+  sniffVatUploadFromMeta,
+  vatSniffedContentType,
+  vatSniffedExt,
+  vatUploadRejectMessage,
+  type VatSniffedKind,
+} from "@/lib/vat/upload-sniff";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const LINE_KEY = /^[a-f0-9]{32}$/;
 const BUCKET = "vat-documents";
 const EXPENSE_BUCKET = "pictures";
-const MAX_BYTES = 10 * 1024 * 1024;
 
-const ALLOWED = new Map<string, string>([
-  ["image/jpeg", "jpg"],
-  ["image/png", "png"],
-  ["image/webp", "webp"],
-  ["application/pdf", "pdf"],
-]);
-
-function extOf(file: File): string | null {
-  const fromType = ALLOWED.get(file.type);
-  if (fromType) return fromType;
-  const name = file.name.toLowerCase();
-  if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "jpg";
-  if (name.endsWith(".png")) return "png";
-  if (name.endsWith(".webp")) return "webp";
-  if (name.endsWith(".pdf")) return "pdf";
-  return null;
+async function resolveUploadKind(file: File): Promise<VatSniffedKind> {
+  const fromMeta = sniffVatUploadFromMeta(file);
+  if (fromMeta) return fromMeta;
+  const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  return sniffVatUploadBytes(head);
 }
 
 async function ensureEvidence(
@@ -65,19 +62,19 @@ export async function GET(
 
   const { lineKey } = await context.params;
   if (!LINE_KEY.test(lineKey)) {
-    return NextResponse.json({ error: "Invalid line" }, { status: 400 });
+    return NextResponse.json({ error: "รายการไม่ถูกต้อง" }, { status: 400 });
   }
 
   const month = new URL(req.url).searchParams.get("month") ?? "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(month)) {
-    return NextResponse.json({ error: "Invalid month" }, { status: 400 });
+    return NextResponse.json({ error: "เดือนไม่ถูกต้อง" }, { status: 400 });
   }
 
   try {
     const supabase = createAdminClient();
     const line = await findVatRegisterLine(supabase, lineKey, month);
     if (!line) {
-      return NextResponse.json({ error: "Line not found" }, { status: 404 });
+      return NextResponse.json({ error: "ไม่พบรายการ" }, { status: 404 });
     }
 
     const { data, error } = await supabase
@@ -148,7 +145,7 @@ export async function GET(
   } catch (error) {
     console.error("vat register files", error);
     return NextResponse.json(
-      { error: "Unable to load files" },
+      { error: "โหลดไฟล์ไม่สำเร็จ" },
       { status: 500 }
     );
   }
@@ -170,7 +167,7 @@ export async function POST(
 
   const { lineKey } = await context.params;
   if (!LINE_KEY.test(lineKey)) {
-    return NextResponse.json({ error: "Invalid line" }, { status: 400 });
+    return NextResponse.json({ error: "รายการไม่ถูกต้อง" }, { status: 400 });
   }
 
   const form = await req.formData().catch(() => null);
@@ -178,18 +175,39 @@ export async function POST(
   const file = form?.get("file");
   const reportMonth = String(form?.get("reportMonth") ?? "");
   if (!/^\d{4}-\d{2}(-\d{2})?$/.test(reportMonth)) {
-    return NextResponse.json({ error: "Invalid month" }, { status: 400 });
+    return NextResponse.json({ error: "เดือนไม่ถูกต้อง" }, { status: 400 });
   }
   if (!kindParsed.success || !(file instanceof File)) {
-    return NextResponse.json({ error: "Invalid upload" }, { status: 400 });
-  }
-  if (file.size <= 0 || file.size > MAX_BYTES) {
-    return NextResponse.json({ error: "File is too large" }, { status: 400 });
-  }
-  const ext = extOf(file);
-  if (!ext) {
     return NextResponse.json(
-      { error: "Use a JPEG, PNG, WebP, or PDF" },
+      { error: vatUploadRejectMessage("invalid") },
+      { status: 400 }
+    );
+  }
+  if (file.size <= 0) {
+    return NextResponse.json(
+      { error: vatUploadRejectMessage("empty") },
+      { status: 400 }
+    );
+  }
+  if (file.size > VAT_UPLOAD_MAX_BYTES) {
+    return NextResponse.json(
+      { error: vatUploadRejectMessage("too_large") },
+      { status: 400 }
+    );
+  }
+
+  const sniffed = await resolveUploadKind(file);
+  if (sniffed === "heic") {
+    return NextResponse.json(
+      { error: vatUploadRejectMessage("heic") },
+      { status: 400 }
+    );
+  }
+  const ext = vatSniffedExt(sniffed);
+  const contentType = vatSniffedContentType(sniffed);
+  if (!ext || !contentType) {
+    return NextResponse.json(
+      { error: vatUploadRejectMessage("invalid") },
       { status: 400 }
     );
   }
@@ -202,7 +220,7 @@ export async function POST(
       reportMonth.length === 7 ? monthStartIso(reportMonth) : reportMonth
     );
     if (!line) {
-      return NextResponse.json({ error: "Line not found" }, { status: 404 });
+      return NextResponse.json({ error: "ไม่พบรายการ" }, { status: 404 });
     }
     if (isIssuedToBill(line)) {
       return NextResponse.json(
@@ -216,7 +234,7 @@ export async function POST(
     const storagePath = `${lineKey}/${kindParsed.data}/${crypto.randomUUID()}.${ext}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
     const uploaded = await supabase.storage.from(BUCKET).upload(storagePath, bytes, {
-      contentType: file.type || "application/octet-stream",
+      contentType,
       upsert: false,
     });
     if (uploaded.error) throw uploaded.error;
@@ -225,7 +243,7 @@ export async function POST(
       line_key: lineKey,
       kind: kindParsed.data,
       storage_path: storagePath,
-      content_type: file.type || null,
+      content_type: contentType,
       uploaded_by: permCheck.userId,
     });
     if (error) {
@@ -236,6 +254,9 @@ export async function POST(
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("vat register upload", error);
-    return NextResponse.json({ error: "Unable to upload file" }, { status: 500 });
+    return NextResponse.json(
+      { error: "อัปโหลดไฟล์ไม่สำเร็จ กรุณาลองใหม่" },
+      { status: 500 }
+    );
   }
 }
