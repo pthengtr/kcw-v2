@@ -54,6 +54,7 @@ import {
   vatInvoiceLabel,
   vatLineKey,
   vatRegisterInDateRange,
+  vatRegisterInUploadDateRange,
   vatRegisterSheetTabs,
   vatReportingMonth,
   vatRequiresReceipt,
@@ -233,6 +234,9 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const [month, setMonth] = useState(initialMonth);
   const [dateFrom, setDateFrom] = useState(initialBounds.from);
   const [dateTo, setDateTo] = useState(initialBounds.to);
+  /** Empty = no upload-date limit (default). */
+  const [uploadFrom, setUploadFrom] = useState("");
+  const [uploadTo, setUploadTo] = useState("");
   const [branch, setBranch] = useState<BranchFilter>("ALL");
   const [side, setSide] = useState<SideFilter>("ALL");
   const [view, setView] = useState<ViewFilter>("BOOK");
@@ -322,8 +326,12 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 
   const datedRows = useMemo(
     () =>
-      sheetRows.filter((row) => vatRegisterInDateRange(row, dateFrom, dateTo)),
-    [sheetRows, dateFrom, dateTo]
+      sheetRows.filter(
+        (row) =>
+          vatRegisterInDateRange(row, dateFrom, dateTo) &&
+          vatRegisterInUploadDateRange(row, uploadFrom, uploadTo)
+      ),
+    [sheetRows, dateFrom, dateTo, uploadFrom, uploadTo]
   );
 
   const inUseRows = useMemo(
@@ -371,7 +379,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 
   useEffect(() => {
     setPage(1);
-  }, [dateFrom, dateTo, selectedSheets, query, kpi]);
+  }, [dateFrom, dateTo, uploadFrom, uploadTo, selectedSheets, query, kpi]);
 
   const totals = useMemo(() => summarizeVatRegisterMoney(visible), [visible]);
   const pageCount = useMemo(
@@ -408,6 +416,8 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       if (view === "DOC") params.set("view", "doc");
       if (dateFrom) params.set("from", dateFrom);
       if (dateTo) params.set("to", dateTo);
+      if (uploadFrom) params.set("uploadFrom", uploadFrom);
+      if (uploadTo) params.set("uploadTo", uploadTo);
       const exportSheets = vatSheetSelectionExportParam(selectedSheets, sheets);
       if (exportSheets) params.set("sheets", exportSheets.join(","));
       const res = await fetch(`/api/vat/register/export?${params.toString()}`);
@@ -541,6 +551,26 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
             value={dateTo}
             min={dateFrom || undefined}
             onChange={(event) => setDateTo(event.target.value)}
+            className="w-full"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-slate-600">อัปโหลดจากวันที่</span>
+          <Input
+            type="date"
+            value={uploadFrom}
+            max={uploadTo || undefined}
+            onChange={(event) => setUploadFrom(event.target.value)}
+            className="w-full"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-slate-600">อัปโหลดถึงวันที่</span>
+          <Input
+            type="date"
+            value={uploadTo}
+            min={uploadFrom || undefined}
+            onChange={(event) => setUploadTo(event.target.value)}
             className="w-full"
           />
         </label>

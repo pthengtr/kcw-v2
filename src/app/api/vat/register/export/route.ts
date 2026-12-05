@@ -4,7 +4,11 @@ import { z } from "zod";
 import { requireVatRegisterRead } from "@/lib/vat/access";
 import { buildVatRegisterDownload } from "@/lib/vat/register-workbook";
 import { fetchVatRegister } from "@/lib/vat/register-queries";
-import { monthStartIso, vatRegisterInDateRange } from "@/lib/vat/register";
+import {
+  monthStartIso,
+  vatRegisterInDateRange,
+  vatRegisterInUploadDateRange,
+} from "@/lib/vat/register";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -19,6 +23,8 @@ const QuerySchema = z.object({
   view: z.enum(["book", "doc"]).optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
+  uploadFrom: isoDate.optional(),
+  uploadTo: isoDate.optional(),
   /** Comma-separated document types; omit for all. Empty string = none (no download). */
   sheets: z.string().optional(),
 });
@@ -47,6 +53,8 @@ export async function GET(req: Request) {
     view: url.searchParams.get("view") || undefined,
     from: url.searchParams.get("from") || undefined,
     to: url.searchParams.get("to") || undefined,
+    uploadFrom: url.searchParams.get("uploadFrom") || undefined,
+    uploadTo: url.searchParams.get("uploadTo") || undefined,
     sheets: url.searchParams.get("sheets") ?? undefined,
   });
   if (!parsed.success) {
@@ -67,8 +75,14 @@ export async function GET(req: Request) {
       side: parsed.data.side ?? null,
       basis,
     });
-    const rows = loaded.filter((row) =>
-      vatRegisterInDateRange(row, parsed.data.from, parsed.data.to)
+    const rows = loaded.filter(
+      (row) =>
+        vatRegisterInDateRange(row, parsed.data.from, parsed.data.to) &&
+        vatRegisterInUploadDateRange(
+          row,
+          parsed.data.uploadFrom,
+          parsed.data.uploadTo
+        )
     );
     const download = await buildVatRegisterDownload(rows, {
       month: parsed.data.month,
