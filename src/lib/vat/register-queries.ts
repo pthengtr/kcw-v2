@@ -7,6 +7,7 @@ import { displayInvoiceCount } from "./generated-bill";
 import {
   applyIssuedFullInvoices,
   fullInvoiceLineKey,
+  mergeVatUploadedBounds,
   monthEndIso,
   monthStartIso,
   vatLineKey,
@@ -266,11 +267,16 @@ async function attachExpenseImages(
   if (refs.length === 0) return rows;
 
   try {
-    const meta = new Map<string, { hasImages: boolean; online: boolean }>();
+    const meta = new Map<
+      string,
+      { hasImages: boolean; online: boolean; createdAt: string | null }
+    >();
     for (const group of chunk(refs, 100)) {
       const { data, error } = await supabase
         .from("expense_receipt")
-        .select("receipt_uuid, has_images, payment_method:payment_uuid(payment_description)")
+        .select(
+          "receipt_uuid, has_images, created_at, payment_method:payment_uuid(payment_description)"
+        )
         .in("receipt_uuid", group);
       if (error) throw error;
       for (const record of (data ?? []) as Record<string, unknown>[]) {
@@ -282,6 +288,7 @@ async function attachExpenseImages(
           online: isOnlineFeeDeductionPayment(
             (method ?? null) as { payment_description?: string | null } | null
           ),
+          createdAt: asNullable(record.created_at),
         });
       }
     }
@@ -307,11 +314,25 @@ async function attachExpenseImages(
 
     return rows.map((row) => {
       if (row.source !== "expense" || !row.source_ref) return row;
+      const info = meta.get(row.source_ref);
+      const expenseImageCount = counts.get(row.source_ref) ?? 0;
+      // Expense photos arrive with the receipt; fold that into upload bounds so
+      // the upload-date filter covers pulled expense images, not only vat_line_files.
+      const bounds =
+        expenseImageCount > 0 && info?.createdAt
+          ? mergeVatUploadedBounds(
+              row.first_uploaded_at,
+              row.last_uploaded_at,
+              info.createdAt
+            )
+          : null;
       return {
         ...row,
-        expense_image_count: counts.get(row.source_ref) ?? 0,
-        expense_images_as_invoice: meta.get(row.source_ref)?.online === true,
+        expense_image_count: expenseImageCount,
+        expense_images_as_invoice: info?.online === true,
         expense_invoice_image_count: picked.get(row.line_key) ?? 0,
+        first_uploaded_at: bounds?.first ?? row.first_uploaded_at,
+        last_uploaded_at: bounds?.last ?? row.last_uploaded_at,
       };
     });
   } catch (error) {

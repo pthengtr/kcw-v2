@@ -20,7 +20,9 @@ import {
   vatDocumentsComplete,
   vatInvoiceCount,
   vatInvoiceLabel,
+  mergeVatUploadedBounds,
   vatRegisterInDateRange,
+  vatRegisterInUploadDateRange,
   vatRegisterKpiMatch,
   vatRegisterMatchesQuery,
   vatReportingMonth,
@@ -717,5 +719,47 @@ describe("vat register search and accounting use", () => {
         dateTo: "2026-11-15",
       }).map((row) => row.bill_no)
     ).toEqual(["A1", "A2"]);
+  });
+
+  it("defaults to no upload-date limit and filters by upload window", () => {
+    const direct = {
+      ...line,
+      bill_date: "2026-11-05",
+      bill_no: "U1",
+      first_uploaded_at: "2026-12-01T10:00:00.000Z",
+      last_uploaded_at: "2026-12-01T10:00:00.000Z",
+    };
+    const expense = {
+      ...line,
+      bill_date: "2026-11-08",
+      bill_no: "U2",
+      // Expense-sourced image uses receipt created_at merged into upload bounds.
+      first_uploaded_at: "2026-12-10T03:00:00.000Z",
+      last_uploaded_at: "2026-12-10T03:00:00.000Z",
+    };
+    const none = {
+      ...line,
+      bill_date: "2026-11-09",
+      bill_no: "U3",
+      first_uploaded_at: null,
+      last_uploaded_at: null,
+    };
+    const rows = [direct, expense, none];
+    expect(mergeVatUploadedBounds(null, "2026-12-10T03:00:00.000Z", "2026-12-01T10:00:00.000Z")).toEqual({
+      first: "2026-12-01T10:00:00.000Z",
+      last: "2026-12-10T03:00:00.000Z",
+    });
+    expect(vatRegisterInUploadDateRange(direct, null, null)).toBe(true);
+    expect(vatRegisterInUploadDateRange(none, "2026-12-01", "2026-12-15")).toBe(false);
+    expect(vatRegisterInUploadDateRange(direct, "2026-12-01", "2026-12-05")).toBe(true);
+    expect(vatRegisterInUploadDateRange(expense, "2026-12-01", "2026-12-05")).toBe(false);
+    expect(
+      filterVatRegisterRows(rows, {
+        query: "",
+        kpi: null,
+        uploadFrom: "2026-12-01",
+        uploadTo: "2026-12-15",
+      }).map((row) => row.bill_no)
+    ).toEqual(["U1", "U2"]);
   });
 });

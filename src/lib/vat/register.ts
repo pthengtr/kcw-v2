@@ -679,6 +679,8 @@ type VatRegisterListRow = Pick<
   | "expense_image_count"
   | "expense_images_as_invoice"
   | "expense_invoice_image_count"
+  | "first_uploaded_at"
+  | "last_uploaded_at"
 >;
 
 /** Inclusive bill_date window. Empty from/to means unbounded on that side. */
@@ -696,6 +698,48 @@ export function vatRegisterInDateRange(
   return true;
 }
 
+/** Earliest / latest non-empty upload timestamps (ISO). */
+export function mergeVatUploadedBounds(
+  ...times: Array<string | null | undefined>
+): { first: string | null; last: string | null } {
+  let first: string | null = null;
+  let last: string | null = null;
+  for (const raw of times) {
+    if (typeof raw !== "string") continue;
+    const value = raw.trim();
+    if (!value) continue;
+    if (first == null || value < first) first = value;
+    if (last == null || value > last) last = value;
+  }
+  return { first, last };
+}
+
+/**
+ * Inclusive evidence-upload window. Empty from/to means unbounded on that side.
+ * Uses [first_uploaded_at, last_uploaded_at] so a late re-upload still matches.
+ * Rows with no upload timestamp are excluded once either bound is set.
+ */
+export function vatRegisterInUploadDateRange(
+  row: Pick<VatRegisterRow, "first_uploaded_at" | "last_uploaded_at">,
+  uploadFrom?: string | null,
+  uploadTo?: string | null
+): boolean {
+  const from = uploadFrom?.slice(0, 10) ?? "";
+  const to = uploadTo?.slice(0, 10) ?? "";
+  if (!from && !to) return true;
+  const first = row.first_uploaded_at?.slice(0, 10) ?? "";
+  const last =
+    row.last_uploaded_at?.slice(0, 10) ||
+    row.first_uploaded_at?.slice(0, 10) ||
+    "";
+  if (!first && !last) return false;
+  const start = first || last;
+  const end = last || first;
+  if (from && end < from) return false;
+  if (to && start > to) return false;
+  return true;
+}
+
 /**
  * Search narrows the list. A status chip then keeps in-use lines in that group.
  * A search still returns unused lines, so a bill can be found and marked again.
@@ -707,11 +751,14 @@ export function filterVatRegisterRows<T extends VatRegisterListRow>(
     kpi: VatRegisterKpiKey | null;
     dateFrom?: string | null;
     dateTo?: string | null;
+    uploadFrom?: string | null;
+    uploadTo?: string | null;
   }
 ): T[] {
   const matched = rows.filter(
     (row) =>
       vatRegisterInDateRange(row, input.dateFrom, input.dateTo) &&
+      vatRegisterInUploadDateRange(row, input.uploadFrom, input.uploadTo) &&
       vatRegisterMatchesQuery(row, input.query)
   );
   const kpi = input.kpi;
