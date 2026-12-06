@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  EXPENSE_PV_STATUS_FILTER_OPTIONS,
   PV_SERIES_FROM,
   buddhistYyMmFromDate,
   canCancelExpensePv,
@@ -271,7 +272,7 @@ describe("isOnlineFeeDeductionPayment", () => {
 });
 
 describe("isShownOnExpenseVoucherList", () => {
-  it("shows other methods, including skip salary, until a PV is cancelled", () => {
+  it("shows other methods, including skip salary and soft-cancelled PVs", () => {
     expect(
       isShownOnExpenseVoucherList({
         payment_method: { voucher_type: "skip" },
@@ -310,7 +311,7 @@ describe("isShownOnExpenseVoucherList", () => {
         pv_number: "PV6911001",
         pv_cancelled_at: "2026-11-29T00:00:00Z",
       })
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("hides online fee deductions from the voucher list", () => {
@@ -387,6 +388,9 @@ describe("PV cancel status (ยกเลิกใบสำคัญจ่าย)
     expect(matchesExpensePvStatusFilter(cancelled, "cancelled")).toBe(true);
     expect(matchesExpensePvStatusFilter(cancelled, "issued")).toBe(false);
     expect(matchesExpensePvStatusFilter(cancelled, "pending")).toBe(false);
+    expect(
+      EXPENSE_PV_STATUS_FILTER_OPTIONS.some((o) => o.value === "cancelled")
+    ).toBe(true);
   });
 
   it("allows cancel only for an active PV", () => {
@@ -401,8 +405,9 @@ describe("PV cancel status (ยกเลิกใบสำคัญจ่าย)
     ).toBe(false);
   });
 
-  it("keeps cancelled numbers off the voucher list and blocks re-issue", () => {
-    expect(isShownOnExpenseVoucherList(cancelled)).toBe(false);
+  it("keeps cancelled numbers on the voucher list but blocks re-issue / print", () => {
+    expect(isShownOnExpenseVoucherList(cancelled)).toBe(true);
+    expect(matchesExpensePvStatusFilter(cancelled, "all")).toBe(true);
     expect(canManuallyIssueExpensePv(cancelled)).toBe(false);
     expect(canPrintExpensePv(cancelled)).toBe(false);
   });

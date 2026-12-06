@@ -198,6 +198,27 @@ export default function ExpenseVoucherTable({
             <div className="flex-1 flex items-center justify-end gap-4">
               {selectedVoucher && (
                 <>
+                  {selectedVoucher.pv_cancelled_at ? (
+                    <div className="mr-2 max-w-xs text-right text-xs text-red-600">
+                      <div className="font-medium">
+                        ยกเลิก{" "}
+                        {new Date(
+                          selectedVoucher.pv_cancelled_at
+                        ).toLocaleString("th-TH", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </div>
+                      {selectedVoucher.pv_cancel_reason ? (
+                        <div className="text-muted-foreground">
+                          เหตุผล: {selectedVoucher.pv_cancel_reason}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <ExpenseUpdateReceiptButton
                     receipt_uuid={selectedVoucher.receipt_uuid}
                     size="sm"

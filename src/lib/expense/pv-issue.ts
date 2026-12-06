@@ -191,7 +191,7 @@ export const EXPENSE_PV_STATUS_LABEL: Record<ExpensePvStatus, string> = {
   cancelled: "ยกเลิก",
 };
 
-/** Voucher-list filters only — cancelled PVs stay off this list (history on bill detail). */
+/** Voucher-list status filters — includes soft-cancelled PVs for audit. */
 export const EXPENSE_PV_STATUS_FILTER_OPTIONS: {
   value: ExpensePvStatusFilter;
   label: string;
@@ -200,6 +200,7 @@ export const EXPENSE_PV_STATUS_FILTER_OPTIONS: {
   { value: "pending", label: EXPENSE_PV_STATUS_LABEL.pending },
   { value: "issued", label: EXPENSE_PV_STATUS_LABEL.issued },
   { value: "waived", label: EXPENSE_PV_STATUS_LABEL.waived },
+  { value: "cancelled", label: EXPENSE_PV_STATUS_LABEL.cancelled },
 ];
 
 export function getExpensePvStatus(receipt: PvIssueReceipt): ExpensePvStatus {
@@ -250,12 +251,12 @@ export function isOnlineFeeDeductionPayment(
 
 /**
  * Voucher-list row.
- * Soft-cancelled numbers stay hidden and are not reissued.
- * Online fee deductions (หักจากรายได้ - ค่าธรรมเนียมออนไลน์) stay off this list;
- * other payment methods remain selectable so ops can manually issue a PV.
+ * Soft-cancelled PVs stay visible (status ยกเลิก) with the original number;
+ * they are not reissued. Online fee deductions (หักจากรายได้ - ค่าธรรมเนียมออนไลน์)
+ * stay off this list; other payment methods remain selectable so ops can
+ * manually issue a PV.
  */
 export function isShownOnExpenseVoucherList(receipt: PvIssueReceipt): boolean {
-  if (hasCancelledExpensePv(receipt)) return false;
   if (isOnlineFeeDeductionPayment(receipt.payment_method)) return false;
   return true;
 }
