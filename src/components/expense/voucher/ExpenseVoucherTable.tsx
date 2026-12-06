@@ -26,6 +26,7 @@ import ExpenseVoucherPrintDialog from "./ExpenseVoucherPrintDialog";
 import ExpenseUpdateReceiptButton from "../manage/ExpenseUpdateReceiptButton";
 import ExpenseIssuePvButton from "../manage/ExpenseIssuePvButton";
 import ExpenseWaivePvButton from "../manage/ExpenseWaivePvButton";
+import ExpenseCancelPvButton from "../manage/ExpenseCancelPvButton";
 import CommonImageManagerDialog from "@/components/common/CommonImageManagerDialog";
 import { Button } from "@/components/ui/button";
 import { ImageIcon } from "lucide-react";
@@ -219,6 +220,11 @@ export default function ExpenseVoucherTable({
                     receipt={selectedVoucher}
                   />
                   <ExpenseWaivePvButton
+                    canIssuePv
+                    size="sm"
+                    receipt={selectedVoucher}
+                  />
+                  <ExpenseCancelPvButton
                     canIssuePv
                     size="sm"
                     receipt={selectedVoucher}

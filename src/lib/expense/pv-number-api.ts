@@ -88,3 +88,52 @@ export async function setExpensePvWaived(
     error: null,
   };
 }
+
+/**
+ * Soft-cancel an active PV. Keeps `pv_number` for history / no-reuse.
+ * Only touches `pv_cancelled_at` + `pv_cancel_reason`. Blocked when the bill
+ * is linked to a bank-statement / payment match.
+ */
+export async function cancelExpensePvNumber(
+  supabase: SupabaseClient,
+  receiptUuid: UUID,
+  reason: string
+): Promise<{
+  pv_cancelled_at: string | null;
+  pv_cancel_reason: string | null;
+  error: string | null;
+}> {
+  const trimmed = reason.trim();
+  if (!trimmed) {
+    return {
+      pv_cancelled_at: null,
+      pv_cancel_reason: null,
+      error: "ต้องระบุเหตุผลการยกเลิกใบสำคัญจ่าย",
+    };
+  }
+
+  const { data, error } = await supabase.rpc("fn_cancel_expense_pv", {
+    p_receipt_uuid: receiptUuid,
+    p_reason: trimmed,
+  });
+
+  if (error) {
+    return {
+      pv_cancelled_at: null,
+      pv_cancel_reason: null,
+      error: error.message,
+    };
+  }
+  if (!data || typeof data !== "string") {
+    return {
+      pv_cancelled_at: null,
+      pv_cancel_reason: null,
+      error: "ยกเลิกใบสำคัญจ่ายไม่สำเร็จ",
+    };
+  }
+  return {
+    pv_cancelled_at: data,
+    pv_cancel_reason: trimmed,
+    error: null,
+  };
+}

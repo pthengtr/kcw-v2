@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   PV_SERIES_FROM,
   buddhistYyMmFromDate,
+  canCancelExpensePv,
   canManuallyIssueExpensePv,
   canPrintExpensePv,
   hasActiveExpensePv,
@@ -368,5 +369,41 @@ describe("PV waived status (ไม่ออกใบสำคัญจ่าย)
     expect(canToggleExpensePvWaived({ pv_number: "PV6911001" })).toBe(false);
     expect(canToggleExpensePvWaived({ doc_type: "CREDIT_NOTE" })).toBe(false);
     expect(canManuallyIssueExpensePv({})).toBe(true);
+  });
+});
+
+describe("PV cancel status (ยกเลิกใบสำคัญจ่าย)", () => {
+  const cancelled = {
+    pv_number: "PV6911056",
+    pv_cancelled_at: "2026-12-06T00:00:00Z",
+    pv_cancel_reason: "มีใบลดหนี้เต็มจำนวน",
+  };
+
+  it("classifies cancelled separately from pending / issued", () => {
+    expect(getExpensePvStatus(cancelled)).toBe("cancelled");
+    expect(
+      getExpensePvStatus({ pv_number: "PV6911056" })
+    ).toBe("issued");
+    expect(matchesExpensePvStatusFilter(cancelled, "cancelled")).toBe(true);
+    expect(matchesExpensePvStatusFilter(cancelled, "issued")).toBe(false);
+    expect(matchesExpensePvStatusFilter(cancelled, "pending")).toBe(false);
+  });
+
+  it("allows cancel only for an active PV", () => {
+    expect(canCancelExpensePv({ pv_number: "PV6911056" })).toBe(true);
+    expect(canCancelExpensePv(cancelled)).toBe(false);
+    expect(canCancelExpensePv({})).toBe(false);
+    expect(
+      canCancelExpensePv({
+        pv_number: "PV6911056",
+        doc_type: "CREDIT_NOTE",
+      })
+    ).toBe(false);
+  });
+
+  it("keeps cancelled numbers off the voucher list and blocks re-issue", () => {
+    expect(isShownOnExpenseVoucherList(cancelled)).toBe(false);
+    expect(canManuallyIssueExpensePv(cancelled)).toBe(false);
+    expect(canPrintExpensePv(cancelled)).toBe(false);
   });
 });
