@@ -12,6 +12,8 @@ export type PvIssueReceipt = {
   pv_number?: string | null;
   /** Soft-cancel timestamp; number kept for history / no-reuse. */
   pv_cancelled_at?: string | Date | null;
+  /** Staff reason when soft-cancelling; set with `pv_cancelled_at`. */
+  pv_cancel_reason?: string | null;
   /** Staff chose "ไม่ออกใบสำคัญจ่าย"; no PV number is assigned. Null = pending/issued. */
   pv_waived_at?: string | Date | null;
   payment_date?: string | Date | null;
@@ -177,8 +179,8 @@ export function isExpensePvWaived(
   return receipt.pv_waived_at != null && receipt.pv_waived_at !== "";
 }
 
-/** รอออก / ออกแล้ว / ไม่ออก — chosen by staff, never inferred from attached images. */
-export type ExpensePvStatus = "pending" | "issued" | "waived";
+/** รอออก / ออกแล้ว / ไม่ออก / ยกเลิก — chosen by staff, never inferred from attached images. */
+export type ExpensePvStatus = "pending" | "issued" | "waived" | "cancelled";
 
 export type ExpensePvStatusFilter = "all" | ExpensePvStatus;
 
@@ -186,8 +188,10 @@ export const EXPENSE_PV_STATUS_LABEL: Record<ExpensePvStatus, string> = {
   pending: "รอออก",
   issued: "ออกแล้ว",
   waived: "ไม่ออก",
+  cancelled: "ยกเลิก",
 };
 
+/** Voucher-list filters only — cancelled PVs stay off this list (history on bill detail). */
 export const EXPENSE_PV_STATUS_FILTER_OPTIONS: {
   value: ExpensePvStatusFilter;
   label: string;
@@ -200,8 +204,15 @@ export const EXPENSE_PV_STATUS_FILTER_OPTIONS: {
 
 export function getExpensePvStatus(receipt: PvIssueReceipt): ExpensePvStatus {
   if (hasActiveExpensePv(receipt)) return "issued";
+  if (hasCancelledExpensePv(receipt)) return "cancelled";
   if (isExpensePvWaived(receipt)) return "waived";
   return "pending";
+}
+
+/** Soft-cancel an active PV from the expense UI (reason required at call site). */
+export function canCancelExpensePv(receipt: PvIssueReceipt): boolean {
+  if (receipt.doc_type === "CREDIT_NOTE") return false;
+  return hasActiveExpensePv(receipt);
 }
 
 export function matchesExpensePvStatusFilter(

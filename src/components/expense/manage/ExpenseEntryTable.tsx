@@ -12,6 +12,7 @@ import ExpenseUpdateReceiptButton from "./ExpenseUpdateReceiptButton";
 import ExpenseDeleteReceiptButton from "./ExpenseDeleteReceiptButton";
 import ExpenseIssuePvButton from "./ExpenseIssuePvButton";
 import ExpenseWaivePvButton from "./ExpenseWaivePvButton";
+import ExpenseCancelPvButton from "./ExpenseCancelPvButton";
 import CommonImageManagerDialog from "@/components/common/CommonImageManagerDialog";
 import { Button } from "@/components/ui/button";
 
@@ -100,9 +101,21 @@ export default function ExpenseEntryTable({
                 </div>
                 {selectedReceipt.pv_number ? (
                   <div className="text-sm text-muted-foreground">
-                    {selectedReceipt.pv_cancelled_at
-                      ? `ใบสำคัญจ่าย ${selectedReceipt.pv_number} (ยกเลิก — ประวัติ)`
-                      : `ใบสำคัญจ่าย ${selectedReceipt.pv_number}`}
+                    {selectedReceipt.pv_cancelled_at ? (
+                      <>
+                        <div>
+                          ใบสำคัญจ่าย {selectedReceipt.pv_number} (ยกเลิก —
+                          ประวัติ)
+                        </div>
+                        {selectedReceipt.pv_cancel_reason ? (
+                          <div className="text-xs">
+                            เหตุผล: {selectedReceipt.pv_cancel_reason}
+                          </div>
+                        ) : null}
+                      </>
+                    ) : (
+                      `ใบสำคัญจ่าย ${selectedReceipt.pv_number}`
+                    )}
                   </div>
                 ) : selectedReceipt.pv_waived_at ? (
                   <div className="text-sm text-muted-foreground">
@@ -127,6 +140,7 @@ export default function ExpenseEntryTable({
               />
               <ExpenseIssuePvButton canIssuePv={canIssuePv} />
               <ExpenseWaivePvButton canIssuePv={canIssuePv} />
+              <ExpenseCancelPvButton canIssuePv={canIssuePv} />
               <ExpenseDeleteReceiptButton />
             </div>
           </h2>
