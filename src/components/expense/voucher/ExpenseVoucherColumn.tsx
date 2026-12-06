@@ -37,7 +37,7 @@ export const expenseVoucherFieldLabel = {
 
 export const expenseVoucherColumn: ColumnDef<ExtendedExpenseReceiptType>[] = [
   simpleText("voucherId"),
-  simpleText("pvStatusLabel"),
+  pvStatusColumn(),
   simpleText("receipt_number"),
   dateThai("receipt_date"),
   dateThai("voucher_date"),
@@ -66,6 +66,28 @@ export const expenseVoucherColumn: ColumnDef<ExtendedExpenseReceiptType>[] = [
   },
   simpleText("payment_method.payment_description"),
 ];
+
+function pvStatusColumn(): ColumnDef<ExtendedExpenseReceiptType> {
+  const title = expenseVoucherFieldLabel.pvStatusLabel;
+  return {
+    id: title,
+    accessorKey: "pvStatusLabel",
+    header: ({
+      column,
+    }: HeaderContext<ExtendedExpenseReceiptType, unknown>) => (
+      <DataTableColumnHeader column={column} title={title} />
+    ),
+    cell: ({ getValue }) => {
+      const label = (getValue() as string) ?? "";
+      const cancelled = label === "ยกเลิก";
+      return (
+        <div className={cancelled ? "font-medium text-red-600" : undefined}>
+          {label}
+        </div>
+      );
+    },
+  };
+}
 
 function simpleText(key: keyof typeof expenseVoucherFieldLabel) {
   return {

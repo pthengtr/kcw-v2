@@ -103,9 +103,20 @@ export default function ExpenseEntryTable({
                   <div className="text-sm text-muted-foreground">
                     {selectedReceipt.pv_cancelled_at ? (
                       <>
-                        <div>
-                          ใบสำคัญจ่าย {selectedReceipt.pv_number} (ยกเลิก —
-                          ประวัติ)
+                        <div className="font-medium text-red-600">
+                          ใบสำคัญจ่าย {selectedReceipt.pv_number} (ยกเลิก)
+                        </div>
+                        <div className="text-xs text-red-600">
+                          ยกเลิกเมื่อ{" "}
+                          {new Date(
+                            selectedReceipt.pv_cancelled_at
+                          ).toLocaleString("th-TH", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            year: "2-digit",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
                         </div>
                         {selectedReceipt.pv_cancel_reason ? (
                           <div className="text-xs">
