@@ -25,8 +25,8 @@ export type ExpenseReceiptType = {
   /** Permanent PV / 3PV document number; null until assigned. */
   pv_number?: string | null;
   /**
-   * When set, `pv_number` is retained for audit/no-reuse but hidden from the
-   * normal voucher list (soft-cancel).
+   * When set, `pv_number` is retained for audit/no-reuse and shown as
+   * status ยกเลิก on the voucher list (soft-cancel).
    */
   pv_cancelled_at?: string | null;
   /** Staff reason for soft-cancelling the PV; set with `pv_cancelled_at`. */
@@ -77,6 +77,7 @@ export type ExtendedExpenseReceiptType = ExpenseReceiptType & {
   voucherId: string;
   voucher_date: Date;
   totalNet: number;
+  pvStatusLabel?: string;
 };
 
 export type ExpenseGeneralType = {

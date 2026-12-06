@@ -1,0 +1,3 @@
+fix(expense): show cancelled PV numbers on voucher list with ยกเลิก status
+
+Soft-cancelled PVs were filtered out of ใบสำคัญจ่าย even under สถานะทั้งหมด; keep the original number visible with red ยกเลิก status, add an ยกเลิก filter, and surface cancel reason/timestamp when selected (same as dae1b4b, previously unmerged).
