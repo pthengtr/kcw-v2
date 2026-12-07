@@ -1,4 +1,5 @@
-import { useContext } from "react";
+import { useContext, useEffect, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import ExpenseGeneralFormDialog from "./ExpenseGeneralCreateFormDialog";
 import ExpenseGeneralTable from "./ExpenseGeneralTable";
 import { ExpenseContext, ExpenseContextType } from "../ExpenseProvider";
@@ -8,6 +9,10 @@ import { Button } from "@/components/ui/button";
 import ExpenseGeneralDeleteDialog from "./ExpenseGeneralDeleteDialog";
 import ExpenseGeneralSearchForm from "./ExpenseGeneralSearchForm";
 import BackButton from "@/components/common/BackButton";
+import {
+  EXPENSE_HQ_BRANCH_UUID,
+  EXPENSE_SYP_BRANCH_UUID,
+} from "@/lib/expense/pv-number";
 
 export default function ExpenseGeneralPage() {
   const {
@@ -17,6 +22,35 @@ export default function ExpenseGeneralPage() {
     setOpenUpdateExpenseGeneralDialog,
     selectedGeneralEntry,
   } = useContext(ExpenseContext) as ExpenseContextType;
+
+  const searchParams = useSearchParams();
+  const cashRequestId = searchParams.get("cashRequestId");
+  const prefillAmount = Number(searchParams.get("amount") || 0);
+  const prefillDesc = searchParams.get("desc") || "";
+  const prefillBranch = searchParams.get("branch");
+
+  const createDefaults = useMemo(() => {
+    if (!cashRequestId) return expenseGeneralFormDefaultValues;
+    return {
+      ...expenseGeneralFormDefaultValues,
+      description: prefillDesc || expenseGeneralFormDefaultValues.description,
+      unit_price: prefillAmount > 0 ? prefillAmount : 0,
+      quantity: prefillAmount > 0 ? 1 : 0,
+      branch_uuid:
+        prefillBranch === "SYP"
+          ? EXPENSE_SYP_BRANCH_UUID
+          : prefillBranch === "HQ"
+            ? EXPENSE_HQ_BRANCH_UUID
+            : expenseGeneralFormDefaultValues.branch_uuid,
+      remark: `เบิกเงินสด ${cashRequestId.slice(0, 8)}`,
+    };
+  }, [cashRequestId, prefillAmount, prefillBranch, prefillDesc]);
+
+  useEffect(() => {
+    if (cashRequestId) {
+      setOpenCreateExpenseGeneralDialog(true);
+    }
+  }, [cashRequestId, setOpenCreateExpenseGeneralDialog]);
 
   return (
     <section className="flex w-full flex-col items-center justify-center">
@@ -44,7 +78,7 @@ export default function ExpenseGeneralPage() {
               </Button>
             }
             dialogHeader="เพิ่มบิลค่าใชัจ่ายทั่วไป"
-            defaultValues={expenseGeneralFormDefaultValues}
+            defaultValues={createDefaults}
           />
           {selectedGeneralEntry && (
             <>

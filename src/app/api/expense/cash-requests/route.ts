@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireExpenseCashViewer } from "@/lib/expense/cash-request-api";
+import { loadExpenseCashClearanceMap } from "@/lib/expense/cash-request-clearance";
 
 export async function GET() {
   const auth = await requireExpenseCashViewer();
@@ -20,8 +21,43 @@ export async function GET() {
     return NextResponse.json({ error: "Unable to list requests" }, { status: 500 });
   }
 
+  const requests = data ?? [];
+  let clearanceById: Record<
+    string,
+    {
+      returned_sum: number;
+      linked_sum: number;
+      remaining: number;
+      expense_kinds: string[];
+      over_cleared: boolean;
+    }
+  > = {};
+
+  try {
+    const map = await loadExpenseCashClearanceMap(
+      auth.admin,
+      requests.map((r) => String(r.id))
+    );
+    clearanceById = Object.fromEntries(
+      [...map.entries()].map(([id, c]) => [
+        id,
+        {
+          returned_sum: c.returned_sum,
+          linked_sum: c.linked_sum,
+          remaining: c.remaining,
+          expense_kinds: c.expense_kinds,
+          over_cleared: c.over_cleared,
+        },
+      ])
+    );
+  } catch (err) {
+    // Table may not be migrated yet; list still works without clearance.
+    console.error("expense cash clearance map", err);
+  }
+
   return NextResponse.json({
-    requests: data ?? [],
+    requests,
+    clearanceById,
     canManage: auth.isAdmin,
   });
 }

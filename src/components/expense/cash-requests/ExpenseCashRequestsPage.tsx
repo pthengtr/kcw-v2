@@ -31,6 +31,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import ExpenseCashBatchLinkDialog from "@/components/expense/cash-requests/ExpenseCashBatchLinkDialog";
+import ExpenseCashClearancePanel from "@/components/expense/cash-requests/ExpenseCashClearancePanel";
 import { downloadExpenseCashExcel } from "@/lib/expense/cash-request-excel";
 import {
   canUpdateExpenseCashAccounting,
@@ -58,7 +60,17 @@ import {
   type ExpenseCashStatus,
   type ExpenseCashVoucher,
 } from "@/lib/expense/cash-request";
+import {
+  expenseCashClearanceKindsLabel,
+  type ExpenseCashClearance,
+  type ExpenseCashExpenseKind,
+} from "@/lib/expense/cash-request-clearance";
 import { cn } from "@/lib/utils";
+
+type ClearanceSummary = Pick<
+  ExpenseCashClearance,
+  "returned_sum" | "linked_sum" | "remaining" | "expense_kinds" | "over_cleared"
+>;
 
 const SKIP_REASON_OPTIONS = Object.keys(
   EXPENSE_CASH_ACCOUNTING_SKIP_REASON_LABEL
@@ -137,7 +149,9 @@ function DetailPanel({
   setNote,
   error,
   canManage,
+  canUpdateAccounting,
   onAct,
+  onRequestPatched,
 }: {
   selected: ExpenseCashRequest | null;
   voucher: ExpenseCashVoucher | null;
@@ -147,9 +161,14 @@ function DetailPanel({
   setNote: (v: string) => void;
   error: string | null;
   canManage: boolean;
+  canUpdateAccounting: boolean;
   onAct: (
     action: "approve" | "needs_info" | "reject" | "cancel" | "refresh"
   ) => void;
+  onRequestPatched?: (patch: {
+    accounting_status?: ExpenseCashRequest["accounting_status"];
+    clearance?: ExpenseCashClearance | null;
+  }) => void;
 }) {
   if (!selected) {
     return (
@@ -330,6 +349,12 @@ function DetailPanel({
           ) : null}
         </div>
       )}
+
+      <ExpenseCashClearancePanel
+        request={selected}
+        canUpdateAccounting={canUpdateAccounting}
+        onRequestPatched={onRequestPatched}
+      />
     </div>
   );
 }
@@ -343,6 +368,9 @@ export default function ExpenseCashRequestsPage({
   canUpdateAccounting?: boolean;
 }) {
   const [rows, setRows] = useState<ExpenseCashRequest[]>([]);
+  const [clearanceById, setClearanceById] = useState<
+    Record<string, ClearanceSummary>
+  >({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [voucher, setVoucher] = useState<ExpenseCashVoucher | null>(null);
   const [loading, setLoading] = useState(true);
@@ -364,6 +392,8 @@ export default function ExpenseCashRequestsPage({
   const [skipReason, setSkipReason] =
     useState<ExpenseCashAccountingSkipReason>("system_test");
   const [skipNote, setSkipNote] = useState("");
+  const [batchLinkKind, setBatchLinkKind] =
+    useState<ExpenseCashExpenseKind | null>(null);
 
   const selected = useMemo(
     () => rows.find((r) => r.id === selectedId) ?? null,
@@ -397,12 +427,16 @@ export default function ExpenseCashRequestsPage({
       if (!res.ok) {
         setError(json.error || "โหลดไม่สำเร็จ");
         setRows([]);
+        setClearanceById({});
         return;
       }
       const next = ((json.requests ?? []) as ExpenseCashRequest[]).map((r) =>
         normalizeExpenseCashRequest(r)
       );
       setRows(next);
+      setClearanceById(
+        (json.clearanceById ?? {}) as Record<string, ClearanceSummary>
+      );
       setSelectedIds((prev) => {
         const ids = new Set(next.map((r) => r.id));
         return new Set([...prev].filter((id) => ids.has(id)));
@@ -544,12 +578,21 @@ export default function ExpenseCashRequestsPage({
     [selectedIds, rows]
   );
 
+  const selectedPaidRows = useMemo(
+    () =>
+      selectedPaidIds
+        .map((id) => rows.find((r) => r.id === id))
+        .filter((row): row is ExpenseCashRequest => Boolean(row))
+        .filter((row) => row.accounting_status !== "skipped"),
+    [rows, selectedPaidIds]
+  );
+
   const allSelectableChecked =
     selectableFiltered.length > 0 &&
     selectableFiltered.every((r) => selectedIds.has(r.id));
 
   async function updateAccounting(
-    accounting_status: ExpenseCashAccountingStatus,
+    accounting_status: Extract<ExpenseCashAccountingStatus, "pending" | "skipped">,
     extra?: {
       accounting_skip_reason?: ExpenseCashAccountingSkipReason;
       accounting_skip_note?: string;
@@ -627,8 +670,36 @@ export default function ExpenseCashRequestsPage({
     setNote,
     error,
     canManage,
+    canUpdateAccounting,
     onAct: (action: "approve" | "needs_info" | "reject" | "cancel" | "refresh") => {
       void act(action);
+    },
+    onRequestPatched: (patch: {
+      accounting_status?: ExpenseCashRequest["accounting_status"];
+      clearance?: ExpenseCashClearance | null;
+    }) => {
+      if (!selectedId) return;
+      if (patch.accounting_status) {
+        setRows((prev) =>
+          prev.map((row) =>
+            row.id === selectedId
+              ? { ...row, accounting_status: patch.accounting_status! }
+              : row
+          )
+        );
+      }
+      if (patch.clearance) {
+        setClearanceById((prev) => ({
+          ...prev,
+          [selectedId]: {
+            returned_sum: patch.clearance!.returned_sum,
+            linked_sum: patch.clearance!.linked_sum,
+            remaining: patch.clearance!.remaining,
+            expense_kinds: patch.clearance!.expense_kinds,
+            over_cleared: patch.clearance!.over_cleared,
+          },
+        }));
+      }
     },
   };
 
@@ -642,7 +713,9 @@ export default function ExpenseCashRequestsPage({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => downloadExpenseCashExcel(filtered)}
+            onClick={() =>
+              downloadExpenseCashExcel(filtered, { clearanceById })
+            }
             disabled={loading || filtered.length === 0}
           >
             <Download className="h-4 w-4" />
@@ -667,9 +740,9 @@ export default function ExpenseCashRequestsPage({
 
       <p className="text-sm text-slate-600">
         {canManage
-          ? "อนุมัติแล้วระบบสร้าง QR ตู้ Tiger ให้ผู้ขอทาง LINE — เช็กสถานะถอน / ยกเลิก QR ได้ที่นี่ และบัญชีสามารถทำเครื่องหมายลงค่าใช้จ่ายเป็นชุดได้"
+          ? "อนุมัติแล้วระบบสร้าง QR ตู้ Tiger ให้ผู้ขอทาง LINE — เช็กสถานะถอน / ยกเลิก QR ได้ที่นี่ และบัญชีเชื่อมบิลค่าใช้จ่ายเพื่อเคลียร์ยอดอัตโนมัติ"
           : canUpdateAccounting
-            ? "ดูรายการและทำเครื่องหมายลงค่าใช้จ่ายได้ — การอนุมัติ / ส่งกลับ / ปฏิเสธ / ยกเลิก QR สงวนไว้สำหรับแอดมิน"
+            ? "ดูรายการและเชื่อมบิลค่าใช้จ่ายได้ — การอนุมัติ / ส่งกลับ / ปฏิเสธ / ยกเลิก QR สงวนไว้สำหรับแอดมิน"
             : "ดูรายการคำขอเบิกเงินสดและสถานะได้ — การอนุมัติ / ส่งกลับ / ปฏิเสธ และการลงค่าใช้จ่ายสงวนไว้สำหรับแอดมิน"}
       </p>
 
@@ -837,10 +910,25 @@ export default function ExpenseCashRequestsPage({
             <Button
               type="button"
               size="sm"
-              disabled={accountingActing}
-              onClick={() => void updateAccounting("recorded")}
+              disabled={accountingActing || selectedPaidRows.length === 0}
+              onClick={() => {
+                setError(null);
+                setBatchLinkKind("company");
+              }}
             >
-              ลงค่าใช้จ่ายแล้ว
+              เชื่อมบิลบริษัทใบเดียว
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={accountingActing || selectedPaidRows.length === 0}
+              onClick={() => {
+                setError(null);
+                setBatchLinkKind("general");
+              }}
+            >
+              เชื่อมบิลทั่วไปใบเดียว
             </Button>
             <Button
               type="button"
@@ -872,7 +960,60 @@ export default function ExpenseCashRequestsPage({
               ยกเลิกการเลือก
             </Button>
           </div>
+          <p className="basis-full text-xs text-indigo-800/80">
+            เลือกหลายคำขอแล้วกด “เชื่อมบิล…ใบเดียว” สำหรับเคสรวบยอดสิ้นเดือน
+            (เช่น ค่าแรงโกว) — สถานะ “ลงค่าใช้จ่ายแล้ว” จะเปลี่ยนอัตโนมัติเมื่อครบยอดค้างเคลียร์ของแต่ละคำขอ
+          </p>
         </div>
+      ) : null}
+
+      {batchLinkKind ? (
+        <ExpenseCashBatchLinkDialog
+          open={Boolean(batchLinkKind)}
+          onOpenChange={(open) => {
+            if (!open) setBatchLinkKind(null);
+          }}
+          kind={batchLinkKind}
+          requests={selectedPaidRows}
+          clearanceById={clearanceById}
+          onLinked={(results) => {
+            setRows((prev) => {
+              let next = prev;
+              for (const result of results) {
+                const status =
+                  result.accounting_status === "recorded" ||
+                  result.accounting_status === "skipped" ||
+                  result.accounting_status === "pending"
+                    ? result.accounting_status
+                    : null;
+                if (status) {
+                  next = next.map((row) =>
+                    row.id === result.cash_request_id
+                      ? { ...row, accounting_status: status }
+                      : row
+                  );
+                }
+              }
+              return next;
+            });
+            setClearanceById((prev) => {
+              const next = { ...prev };
+              for (const result of results) {
+                if (!result.clearance) continue;
+                next[result.cash_request_id] = {
+                  returned_sum: result.clearance.returned_sum,
+                  linked_sum: result.clearance.linked_sum,
+                  remaining: result.clearance.remaining,
+                  expense_kinds: result.clearance.expense_kinds,
+                  over_cleared: result.clearance.over_cleared,
+                };
+              }
+              return next;
+            });
+            setSelectedIds(new Set());
+            setBatchLinkKind(null);
+          }}
+        />
       ) : null}
 
       <Dialog
@@ -1008,6 +1149,25 @@ export default function ExpenseCashRequestsPage({
                       <StatusBadge status={row.status} />
                       <AccountingBadge status={row.accounting_status} />
                     </div>
+                    {row.status === "paid" ? (
+                      <div className="mt-1 text-xs text-slate-500">
+                        ค้างเคลียร์{" "}
+                        <span className="font-medium tabular-nums text-slate-700">
+                          {formatBahtNumber(
+                            clearanceById[row.id]?.remaining ?? row.amount
+                          )}
+                        </span>
+                        {expenseCashClearanceKindsLabel(
+                          (clearanceById[row.id]?.expense_kinds ??
+                            []) as ExpenseCashExpenseKind[]
+                        )
+                          ? ` · ${expenseCashClearanceKindsLabel(
+                              (clearanceById[row.id]?.expense_kinds ??
+                                []) as ExpenseCashExpenseKind[]
+                            )}`
+                          : ""}
+                      </div>
+                    ) : null}
                   </button>
                 </div>
               </li>
@@ -1044,6 +1204,7 @@ export default function ExpenseCashRequestsPage({
                 <th className="px-3 py-2 font-medium">สาขา</th>
                 <th className="px-3 py-2 font-medium">รายละเอียด</th>
                 <th className="px-3 py-2 text-right font-medium">จำนวนเงิน</th>
+                <th className="px-3 py-2 text-right font-medium">ค้างเคลียร์</th>
                 <th className="px-3 py-2 font-medium">สถานะเบิก</th>
                 <th className="px-3 py-2 font-medium">ลงค่าใช้จ่าย</th>
               </tr>
@@ -1052,6 +1213,10 @@ export default function ExpenseCashRequestsPage({
               {filtered.map((row) => {
                 const selectable =
                   canUpdateAccounting && canUpdateExpenseCashAccounting(row);
+                const clearance = clearanceById[row.id];
+                const kindsLabel = expenseCashClearanceKindsLabel(
+                  (clearance?.expense_kinds ?? []) as ExpenseCashExpenseKind[]
+                );
                 return (
                   <tr
                     key={row.id}
@@ -1097,11 +1262,25 @@ export default function ExpenseCashRequestsPage({
                     <td className="px-3 py-2 text-right font-medium tabular-nums">
                       {formatBahtNumber(row.amount)}
                     </td>
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-700">
+                      {row.status === "paid"
+                        ? formatBahtNumber(
+                            clearance?.remaining ?? row.amount
+                          )
+                        : "—"}
+                    </td>
                     <td className="px-3 py-2">
                       <StatusBadge status={row.status} />
                     </td>
                     <td className="px-3 py-2">
-                      <AccountingBadge status={row.accounting_status} />
+                      <div className="flex flex-col gap-1">
+                        <AccountingBadge status={row.accounting_status} />
+                        {kindsLabel ? (
+                          <span className="text-[11px] text-slate-500">
+                            {kindsLabel}
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -1109,7 +1288,7 @@ export default function ExpenseCashRequestsPage({
               {!loading && filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={canUpdateAccounting ? 8 : 7}
+                    colSpan={canUpdateAccounting ? 9 : 8}
                     className="px-4 py-10 text-center text-slate-500"
                   >
                     ไม่พบรายการตามตัวกรอง

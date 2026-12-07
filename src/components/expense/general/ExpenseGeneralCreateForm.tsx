@@ -4,6 +4,7 @@ import * as z from "zod";
 import { useContext, useEffect, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 
 import { createClient } from "@/lib/supabase/client";
@@ -11,6 +12,7 @@ import {
   ExpenseGeneralType,
   ExpenseItemType,
   ExpenseReceiptType,
+  PaymentMethodType,
   UUID,
 } from "@/lib/types/models";
 import {
@@ -18,6 +20,11 @@ import {
   parseOffsetSummary,
   type ExpenseOffsetSummary,
 } from "@/lib/expense/personal-offset";
+import {
+  CASH_PAYMENT_DESCRIPTION,
+  findPaymentMethodByDescription,
+} from "@/lib/expense/payment-date";
+import { postExpenseCashLink } from "@/lib/expense/cash-request-clearance";
 import { ExpenseContext, ExpenseContextType } from "../ExpenseProvider";
 import ExpensePaymentMethodSelectInput from "../ExpensePaymentMethodSelectInput";
 import ExpenseBranchSelectInput from "../ExpenseBranchSelectInput";
@@ -137,6 +144,12 @@ export default function ExpenseGeneralCreateForm({
     setPaymentMethodFormError,
   } = useContext(ExpenseContext) as ExpenseContextType;
 
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const cashRequestId = !update
+    ? searchParams.get("cashRequestId")
+    : null;
+
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -155,6 +168,31 @@ export default function ExpenseGeneralCreateForm({
   const [offsetSummary, setOffsetSummary] = useState<ExpenseOffsetSummary | null>(
     null
   );
+
+  useEffect(() => {
+    if (update || !cashRequestId || selectedPaymentMethod) return;
+    const supabase = createClient();
+    void supabase
+      .from("payment_method")
+      .select("*")
+      .limit(500)
+      .then(({ data }) => {
+        const method = findPaymentMethodByDescription(
+          (data ?? []) as PaymentMethodType[],
+          CASH_PAYMENT_DESCRIPTION
+        );
+        if (method) {
+          setSelectedPaymentMethod(method);
+          form.setValue("payment_uuid", method.payment_uuid);
+        }
+      });
+  }, [
+    cashRequestId,
+    form,
+    selectedPaymentMethod,
+    setSelectedPaymentMethod,
+    update,
+  ]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -300,6 +338,31 @@ export default function ExpenseGeneralCreateForm({
       setSubmitError(undefined);
       toast.success(update ? "แก้ไขข้อมูลสำเร็จ" : "สร้างข้อมูลใหม่สำเร็จ");
       if (update) setGeneralEntries(data);
+
+      if (!update && cashRequestId && data[0]?.general_uuid) {
+        const billTotal =
+          Math.abs(Number(data[0].unit_price) || 0) *
+          (Number(data[0].quantity) || 0);
+        const remainingHint = Number(searchParams.get("amount") || 0);
+        const allocated =
+          remainingHint > 0
+            ? Math.min(billTotal || remainingHint, remainingHint)
+            : billTotal;
+        if (allocated > 0) {
+          const linked = await postExpenseCashLink({
+            cashRequestId,
+            kind: "general",
+            generalUuid: String(data[0].general_uuid),
+            allocatedAmount: allocated,
+          });
+          if (!linked.ok) {
+            toast.error(linked.error || "บันทึกบิลแล้ว แต่เชื่อมคำขอเบิกไม่สำเร็จ");
+          } else {
+            toast.success("เชื่อมกับคำขอเบิกเงินสดแล้ว");
+            router.replace("/expense/cash-requests");
+          }
+        }
+      }
     }
     if (count !== null && count !== undefined) setTotalGeneralEntries(count);
     setOpenCreateExpenseGeneralDialog(false);

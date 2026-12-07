@@ -1,8 +1,19 @@
 import type { PaymentMethodType } from "@/lib/types/models";
 
+/** Default payment method when logging general expense from a cash advance. */
+export const CASH_PAYMENT_DESCRIPTION = "เงินสด";
+
 /** Payment method for director cash-advance refunds (HQ/SYP). */
 export const DIRECTOR_ADVANCE_REFUND_PAYMENT_DESCRIPTION =
   "คืนเงินสำรองจ่ายกรรมการ";
+
+export function findPaymentMethodByDescription(
+  methods: PaymentMethodType[],
+  description: string
+): PaymentMethodType | undefined {
+  const target = description.trim();
+  return methods.find((m) => m.payment_description?.trim() === target);
+}
 
 export function isDirectorAdvanceRefundPayment(
   method: Pick<PaymentMethodType, "payment_description"> | null | undefined
