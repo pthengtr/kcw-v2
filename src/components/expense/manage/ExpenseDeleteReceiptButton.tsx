@@ -15,6 +15,7 @@ import {
 import { toast } from "sonner";
 import { useParams } from "next/navigation";
 import { UUID } from "@/lib/types/models";
+import { notifyExpenseBillDeleted } from "@/lib/expense/cash-request-clearance";
 
 export default function ExpenseDeleteReceiptButton() {
   const [open, setOpen] = useState(false);
@@ -27,11 +28,12 @@ export default function ExpenseDeleteReceiptButton() {
     if (!selectedReceipt) return;
 
     const supabase = createClient();
+    const receiptUuid = selectedReceipt.receipt_uuid;
 
     const { data: entriesDeleted, error: errorDeleteEntriese } = await supabase
       .from("expense_entry")
       .delete()
-      .eq("receipt_uuid", selectedReceipt.receipt_uuid);
+      .eq("receipt_uuid", receiptUuid);
 
     if (errorDeleteEntriese) {
       console.log(errorDeleteEntriese.message);
@@ -45,7 +47,7 @@ export default function ExpenseDeleteReceiptButton() {
     const { data: receiptDeleted, error: errorDeleteReceipt } = await supabase
       .from("expense_receipt")
       .delete()
-      .eq("receipt_uuid", selectedReceipt.receipt_uuid);
+      .eq("receipt_uuid", receiptUuid);
 
     if (errorDeleteReceipt) {
       console.log(errorDeleteReceipt.message);
@@ -55,6 +57,7 @@ export default function ExpenseDeleteReceiptButton() {
     if (receiptDeleted) {
       console.log(entriesDeleted);
       toast.success("ลบบิลสำเร็จ");
+      await notifyExpenseBillDeleted({ receiptUuid });
     }
 
     getExpense(branch);

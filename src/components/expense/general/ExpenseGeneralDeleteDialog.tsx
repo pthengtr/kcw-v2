@@ -11,6 +11,7 @@ import { Button } from "../../ui/button";
 import { useContext } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
+import { notifyExpenseBillDeleted } from "@/lib/expense/cash-request-clearance";
 import { ExpenseContext, ExpenseContextType } from "../ExpenseProvider";
 
 export default function ExpenseGeneralDeleteDialog() {
@@ -25,13 +26,18 @@ export default function ExpenseGeneralDeleteDialog() {
 
     if (!selectedGeneralEntry) return;
 
+    const generalUuid = selectedGeneralEntry.general_uuid;
+
     const { error } = await supabase
       .from("expense_general")
       .delete()
-      .eq("general_uuid", selectedGeneralEntry?.general_uuid);
+      .eq("general_uuid", generalUuid);
 
     if (error) toast.error("ลบข้อมูลไม่สำเร็จ");
-    else toast.success("ลบข้อมูลสำเร็จ");
+    else {
+      toast.success("ลบข้อมูลสำเร็จ");
+      await notifyExpenseBillDeleted({ generalUuid });
+    }
 
     setOpenDeleteExpenseGeneralDialog(false);
   }

@@ -6,7 +6,8 @@ import { requireExpenseCashViewer } from "@/lib/expense/cash-request-api";
 const BodySchema = z
   .object({
     ids: z.array(z.string().uuid()).min(1).max(200),
-    accounting_status: z.enum(["pending", "recorded", "skipped"]),
+    // recorded is auto-only from expense bill links + returns.
+    accounting_status: z.enum(["pending", "skipped"]),
     branch: z.enum(["HQ", "SYP"]).optional(),
     accounting_skip_reason: z
       .enum(["system_test", "refunded", "other"])

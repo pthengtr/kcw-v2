@@ -34,6 +34,11 @@ describe("expense cash request access split", () => {
     expect(accounting).toContain("requireExpenseCashViewer");
     expect(accounting).not.toContain("requireExpenseCashAdmin");
     expect(accounting).toContain("auth.admin");
+    // recorded is auto-only from bill links; API accepts pending|skipped only.
+    expect(accounting).toContain('z.enum(["pending", "skipped"])');
+    expect(accounting).not.toContain(
+      'z.enum(["pending", "recorded", "skipped"])'
+    );
   });
 
   it("auto-skips accounting after reject or cancel", () => {

@@ -3,13 +3,18 @@
 import * as z from "zod";
 
 import { FieldValues, UseFormReturn } from "react-hook-form";
-import { useContext } from "react";
+import { useContext, useEffect } from "react";
 
 import { Input } from "@/components/ui/input";
 import { ExpenseContext, ExpenseContextType } from "../../ExpenseProvider";
 import { DatePickerInput } from "@/components/common/DatePickerInput";
 import { createClient } from "@/lib/supabase/client";
-import { useParams, usePathname, useRouter } from "next/navigation";
+import {
+  useParams,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 import ExpensePaymentMethodSelectInput from "@/components/expense/ExpensePaymentMethodSelectInput";
 import { toast } from "sonner";
 import FormExpenseReceipt from "./FormExpenseReceipt";
@@ -17,11 +22,20 @@ import ExpenseVatSelectInput from "@/components/expense/create/ExpenseCreateRece
 import ExpenseWithholdingSelectInput from "./ExpenseWithholdingSelectInput";
 import ExpenseDiscountSelectInput from "./ExpenseDiscountInput";
 import ExpenseSelectSupplierInput from "./ExpenseSelectSupplierInput";
-import { BranchType, ExpenseReceiptType } from "@/lib/types/models";
+import {
+  BranchType,
+  ExpenseReceiptType,
+  PaymentMethodType,
+} from "@/lib/types/models";
 import ExpenseReceiptNumberInput from "./ExpenseReceiptNumberInput";
 import ExpenseTaxExemptInput from "./ExpenseTaxExemptInput";
 import RefReceiptByNumber from "./RefReceiptByNumber";
 import { uploadReceiptFiles } from "@/lib/utils";
+import {
+  DIRECTOR_ADVANCE_REFUND_PAYMENT_DESCRIPTION,
+  findPaymentMethodByDescription,
+} from "@/lib/expense/payment-date";
+import { postExpenseCashLink } from "@/lib/expense/cash-request-clearance";
 
 function dateToIsoDay(date: Date): string {
   const year = date.getFullYear();
@@ -204,6 +218,7 @@ export default function ExpenseCreateReceiptForm({
     discountInput,
     selectedSupplier,
     selectedPaymentMethod,
+    setSelectedPaymentMethod,
     selectedReceipt,
     deleteEntries,
     setPaymentMethodFormError,
@@ -213,13 +228,50 @@ export default function ExpenseCreateReceiptForm({
     taxExemptInput,
     selectedRefReceipt,
     pendingFiles,
+    formExpenseReceipt,
   } = useContext(ExpenseContext) as ExpenseContextType;
 
   const { branch }: { branch: string } = useParams();
 
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const cashRequestId = !update
+    ? searchParams.get("cashRequestId")
+    : null;
+  const prefillDesc = searchParams.get("desc") || "";
+  const prefillAmount = Number(searchParams.get("amount") || 0);
 
   const pathName = usePathname();
+
+  useEffect(() => {
+    if (update || !cashRequestId) return;
+    if (prefillDesc && !formExpenseReceipt.getValues("remark")) {
+      formExpenseReceipt.setValue("remark", prefillDesc);
+    }
+    if (selectedPaymentMethod) return;
+    const supabase = createClient();
+    void supabase
+      .from("payment_method")
+      .select("*")
+      .limit(500)
+      .then(({ data }) => {
+        const method = findPaymentMethodByDescription(
+          (data ?? []) as PaymentMethodType[],
+          DIRECTOR_ADVANCE_REFUND_PAYMENT_DESCRIPTION
+        );
+        if (method) {
+          setSelectedPaymentMethod(method);
+          formExpenseReceipt.setValue("payment_uuid", method.payment_uuid);
+        }
+      });
+  }, [
+    cashRequestId,
+    formExpenseReceipt,
+    prefillDesc,
+    selectedPaymentMethod,
+    setSelectedPaymentMethod,
+    update,
+  ]);
 
   async function createReceipt(formData: FormData) {
     // type-casting here for convenience
@@ -379,6 +431,32 @@ export default function ExpenseCreateReceiptForm({
             : "บิลค่าใช้จ่าย"
         }สำเร็จ`
       );
+
+      if (!update && cashRequestId && receiptUuid) {
+        const billTotal = Number(createReceiptFormData.total_amount) || 0;
+        const allocated =
+          prefillAmount > 0
+            ? Math.min(billTotal || prefillAmount, prefillAmount)
+            : billTotal;
+        if (allocated > 0) {
+          const linked = await postExpenseCashLink({
+            cashRequestId,
+            kind: "company",
+            receiptUuid: String(receiptUuid),
+            allocatedAmount: allocated,
+          });
+          if (!linked.ok) {
+            toast.error(
+              linked.error || "บันทึกบิลแล้ว แต่เชื่อมคำขอเบิกไม่สำเร็จ"
+            );
+          } else {
+            toast.success("เชื่อมกับคำขอเบิกเงินสดแล้ว");
+            router.replace("/expense/cash-requests");
+            return;
+          }
+        }
+      }
+
       router.back();
     }
   }
