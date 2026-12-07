@@ -218,7 +218,7 @@ describe("canPrintExpensePv", () => {
     voucher_type: "group",
   };
 
-  it("allows print for any method with an active PV", () => {
+  it("allows print for any method with an active or cancelled PV", () => {
     expect(
       canPrintExpensePv({
         payment_method: director,
@@ -246,7 +246,7 @@ describe("canPrintExpensePv", () => {
         pv_number: "PV6911001",
         pv_cancelled_at: "2026-11-29T00:00:00Z",
       })
-    ).toBe(false);
+    ).toBe(true);
   });
 });
 
@@ -405,10 +405,10 @@ describe("PV cancel status (ยกเลิกใบสำคัญจ่าย)
     ).toBe(false);
   });
 
-  it("keeps cancelled numbers on the voucher list but blocks re-issue / print", () => {
+  it("keeps cancelled numbers on the voucher list, blocks re-issue, allows print", () => {
     expect(isShownOnExpenseVoucherList(cancelled)).toBe(true);
     expect(matchesExpensePvStatusFilter(cancelled, "all")).toBe(true);
     expect(canManuallyIssueExpensePv(cancelled)).toBe(false);
-    expect(canPrintExpensePv(cancelled)).toBe(false);
+    expect(canPrintExpensePv(cancelled)).toBe(true);
   });
 });

@@ -217,6 +217,11 @@ export default function ExpenseVoucherTable({
                           เหตุผล: {selectedVoucher.pv_cancel_reason}
                         </div>
                       ) : null}
+                      {selectedVoucher.pv_cancelled_by ? (
+                        <div className="text-muted-foreground">
+                          ผู้ยกเลิก: {selectedVoucher.pv_cancelled_by}
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                   <ExpenseUpdateReceiptButton

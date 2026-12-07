@@ -230,9 +230,12 @@ export function canToggleExpensePvWaived(receipt: PvIssueReceipt): boolean {
   return true;
 }
 
-/** Print when an active PV number is already stored, whatever the payment method. */
+/**
+ * Print when a PV number is stored, whatever the payment method.
+ * Soft-cancelled PVs stay printable (stamped ยกเลิก) for audit.
+ */
 export function canPrintExpensePv(receipt: PvIssueReceipt): boolean {
-  return hasActiveExpensePv(receipt);
+  return hasActiveExpensePv(receipt) || hasCancelledExpensePv(receipt);
 }
 
 /**

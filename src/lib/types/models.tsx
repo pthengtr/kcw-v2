@@ -31,6 +31,8 @@ export type ExpenseReceiptType = {
   pv_cancelled_at?: string | null;
   /** Staff reason for soft-cancelling the PV; set with `pv_cancelled_at`. */
   pv_cancel_reason?: string | null;
+  /** Email (or auth uid) of who soft-cancelled the PV; set with `pv_cancelled_at`. */
+  pv_cancelled_by?: string | null;
   /** Staff chose not to issue a PV; cleared to return to pending. No PV number while set. */
   pv_waived_at?: string | null;
   ref_receipt_uuid?: UUID | undefined;

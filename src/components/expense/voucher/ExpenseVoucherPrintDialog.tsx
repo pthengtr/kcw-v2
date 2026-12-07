@@ -49,7 +49,7 @@ export default function ExpenseVoucherPrintDialog({
             disabled={disabled}
             title={
               disabled
-                ? "พิมพ์ได้เมื่อมีเลขใบสำคัญจ่ายที่ยังไม่ยกเลิก"
+                ? "พิมพ์ได้เมื่อมีเลขใบสำคัญจ่ายแล้ว"
                 : undefined
             }
           >

@@ -91,8 +91,8 @@ export async function setExpensePvWaived(
 
 /**
  * Soft-cancel an active PV. Keeps `pv_number` for history / no-reuse.
- * Only touches `pv_cancelled_at` + `pv_cancel_reason`. Blocked when the bill
- * is linked to a bank-statement / payment match.
+ * Only touches `pv_cancelled_at` + `pv_cancel_reason` + `pv_cancelled_by`.
+ * Blocked when the bill is linked to a bank-statement / payment match.
  */
 export async function cancelExpensePvNumber(
   supabase: SupabaseClient,
@@ -101,6 +101,7 @@ export async function cancelExpensePvNumber(
 ): Promise<{
   pv_cancelled_at: string | null;
   pv_cancel_reason: string | null;
+  pv_cancelled_by?: string | null;
   error: string | null;
 }> {
   const trimmed = reason.trim();
@@ -131,9 +132,11 @@ export async function cancelExpensePvNumber(
       error: "ยกเลิกใบสำคัญจ่ายไม่สำเร็จ",
     };
   }
+  const { data: auth } = await supabase.auth.getUser();
   return {
     pv_cancelled_at: data,
     pv_cancel_reason: trimmed,
+    pv_cancelled_by: auth.user?.email ?? auth.user?.id ?? null,
     error: null,
   };
 }
