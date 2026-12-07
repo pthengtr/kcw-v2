@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ExpenseCashAccountingStatus } from "@/lib/expense/cash-request";
 
 export type ExpenseCashExpenseKind = "general" | "company";
@@ -123,12 +124,8 @@ export function desiredAccountingFromClearance(args: {
   return args.remaining <= 0 ? "recorded" : "pending";
 }
 
-type AdminClient = {
-  from: (table: string) => any;
-};
-
 export async function loadExpenseCashClearanceMap(
-  admin: AdminClient,
+  admin: SupabaseClient,
   requestIds: string[]
 ): Promise<Map<string, ExpenseCashClearance>> {
   const map = new Map<string, ExpenseCashClearance>();
@@ -194,7 +191,7 @@ export async function loadExpenseCashClearanceMap(
 }
 
 export async function syncExpenseCashAccountingFromLinks(
-  admin: AdminClient,
+  admin: SupabaseClient,
   requestId: string,
   actor?: { userId: string; userEmail: string }
 ): Promise<{
