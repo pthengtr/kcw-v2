@@ -160,7 +160,7 @@ export default function ExpenseCashClearancePanel({
     setBillQuery("");
     setBillOptions([]);
     setSelectedBillId("");
-    const remaining = clearance?.remaining ?? Number(request.amount) || 0;
+    const remaining = clearance?.remaining ?? (Number(request.amount) || 0);
     setAllocated(String(remaining > 0 ? remaining : Number(request.amount) || 0));
     setLinkOpen(true);
     setError(null);
@@ -447,7 +447,7 @@ export default function ExpenseCashClearancePanel({
                       onChange={() => {
                         setSelectedBillId(opt.id);
                         const remaining =
-                          clearance?.remaining ?? Number(request.amount) || 0;
+                          clearance?.remaining ?? (Number(request.amount) || 0);
                         const def = Math.min(
                           Math.abs(opt.total) || remaining,
                           remaining > 0 ? remaining : Math.abs(opt.total) || 0

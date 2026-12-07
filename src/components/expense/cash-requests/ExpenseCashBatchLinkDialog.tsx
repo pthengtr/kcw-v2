@@ -63,7 +63,7 @@ export default function ExpenseCashBatchLinkDialog({
     const next: Record<string, string> = {};
     for (const row of requests) {
       const remaining =
-        clearanceById[row.id]?.remaining ?? Number(row.amount) || 0;
+        clearanceById[row.id]?.remaining ?? (Number(row.amount) || 0);
       next[row.id] = String(remaining > 0 ? remaining : 0);
     }
     return next;
@@ -278,7 +278,7 @@ export default function ExpenseCashBatchLinkDialog({
           <ul className="max-h-48 space-y-2 overflow-y-auto">
             {requests.map((row) => {
               const remaining =
-                clearanceById[row.id]?.remaining ?? Number(row.amount) || 0;
+                clearanceById[row.id]?.remaining ?? (Number(row.amount) || 0);
               return (
                 <li
                   key={row.id}
