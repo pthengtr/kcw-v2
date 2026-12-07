@@ -61,7 +61,7 @@ export default function ExpenseCancelPvButton({
 
     setBusy(true);
     try {
-      const { pv_cancelled_at, pv_cancel_reason, error } =
+      const { pv_cancelled_at, pv_cancel_reason, pv_cancelled_by, error } =
         await cancelExpensePvNumber(
           createClient(),
           target.receipt_uuid,
@@ -76,6 +76,7 @@ export default function ExpenseCancelPvButton({
         ...target,
         pv_cancelled_at,
         pv_cancel_reason,
+        pv_cancelled_by,
       };
       if (selectedReceipt?.receipt_uuid === updated.receipt_uuid) {
         setSelectedReceipt(updated);

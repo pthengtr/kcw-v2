@@ -67,11 +67,37 @@ export default function ExpenseVoucherA4({
     });
   }
 
+  const cancelledAt = selectedExtendedVoucher.pv_cancelled_at
+    ? new Date(selectedExtendedVoucher.pv_cancelled_at)
+    : null;
+
   return (
     <div
       ref={printRef}
-      className="bg-white w-[210mm] min-h-[297mm] mx-auto border border-black p-8 text-sm leading-tight text-black font-prompt"
+      className="relative bg-white w-[210mm] min-h-[297mm] mx-auto border border-black p-8 text-sm leading-tight text-black font-prompt"
     >
+      {cancelledAt && (
+        <div className="pointer-events-none absolute inset-x-0 top-[38%] z-10 flex justify-center [print-color-adjust:exact]">
+          <div className="-rotate-12 max-w-[150mm] rounded-lg border-[6px] border-double border-red-600 bg-white/80 px-8 py-4 text-center text-red-600">
+            <div className="text-6xl font-bold tracking-widest">ยกเลิก</div>
+            <div className="mt-3 text-base font-medium">
+              {cancelledAt.toLocaleString("th-TH", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </div>
+            <div className="mt-1 break-words text-sm">
+              เหตุผล: {selectedExtendedVoucher.pv_cancel_reason || "-"}
+            </div>
+            <div className="mt-1 break-words text-sm">
+              ผู้ยกเลิก: {selectedExtendedVoucher.pv_cancelled_by || "-"}
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex flex-col gap-4">
         {/* Header */}
         <div className="flex justify-between items-center">
