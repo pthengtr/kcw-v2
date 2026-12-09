@@ -189,19 +189,23 @@ describe("Tiger Pay report page layout", () => {
     const report = read("src/components/bank/TigerPayDailyReport.tsx");
     expect(report).toContain("เบิกเงิน (แชทบอท)");
     expect(report).toContain("expenseCashOutAmount");
-    expect(report).toContain("settledNetAfterExpense");
+    expect(report).toContain("cashNetAfterExpense");
     expect(report).toContain("เทียบ POS");
+    expect(report).not.toContain("title=\"เบิกเงิน (แชทบอท)\"");
+    expect(report).not.toContain("title=\"หลังหักเบิกเงิน\"");
     const daily = read("src/components/bank/TigerPayDailyStatus.tsx");
     expect(daily).toContain("expenseCash");
   });
 
-  it("folds cash returns into the existing daily summary for PARTS9", () => {
+  it("folds cash returns into the existing daily summary beside external transfers", () => {
     const report = read("src/components/bank/TigerPayDailyReport.tsx");
     expect(report).not.toContain("กระทบยอด PARTS9");
+    expect(report).not.toContain("title=\"ยอดเทียบ PARTS9\"");
+    expect(report).not.toContain("parts9ComparableNet");
     expect(report).toContain("คืนเงินเข้าตู้");
-    expect(report).toContain("ยอดเทียบ PARTS9");
-    expect(report).toContain("parts9ComparableNet");
+    expect(report).toContain("โอนนอกระบบ");
     expect(report).toContain("expenseCashReturnIn");
+    expect(report).toContain("externalTransferIn");
     const daily = read("src/components/bank/TigerPayDailyStatus.tsx");
     expect(daily).toContain("คืนเงินเข้าตู้");
     expect(daily).toContain("expenseCashReturns");
