@@ -285,6 +285,24 @@ export default function TigerPayDailyReport({
         </div>
         <div className="flex flex-col gap-2 xl:flex-row xl:items-stretch">
           <FormulaCard
+            tone="out"
+            icon={<Wallet className="h-5 w-5" />}
+            title="คืนเงินเข้าตู้"
+            amount={today.expenseCashReturnIn}
+            count={today.expenseCashReturnCount}
+            hint="เงินเหลือจากคำขอเบิกที่นำกลับเข้าเครื่อง — นับในเงินสดเครื่อง แต่ไม่ใช่ยอดขาย"
+          />
+          <Operator>=</Operator>
+          <FormulaCard
+            tone="net"
+            icon={<Coins className="h-5 w-5" />}
+            title="ยอดเทียบ PARTS9"
+            amount={today.parts9ComparableNet}
+            hint="ยอดรับชำระสุทธิ + โอนนอกระบบ − คืนเงินเข้าตู้"
+          />
+        </div>
+        <div className="flex flex-col gap-2 xl:flex-row xl:items-stretch">
+          <FormulaCard
             tone="expense"
             icon={<Wallet className="h-5 w-5" />}
             title="เบิกเงิน (แชทบอท)"
@@ -301,141 +319,6 @@ export default function TigerPayDailyReport({
             hint="ยอดในเครื่องจริงหลังเบิกเงินแชทบอท"
           />
         </div>
-      </section>
-
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-800">
-              กระทบยอด PARTS9
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-500">
-              ยอดรับชำระสุทธิ + โอนนอกระบบ − คืนเงินเข้าตู้ · เบิกเงินแชทบอทไม่รวมในยอดรับชำระอยู่แล้ว
-            </p>
-          </div>
-        </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-xl border border-teal-100 bg-teal-50/70 px-3.5 py-3">
-            <div className="text-xs font-medium text-teal-800/80">โอนนอกระบบ</div>
-            <div className="mt-0.5 text-lg font-semibold tabular-nums text-teal-700">
-              +{formatReportBaht(today.externalTransferIn, false)}
-            </div>
-            <p className="mt-1 text-[11px] text-teal-800/70">
-              {formatCount(today.externalTransferCount)} รายการ · บิลขายที่ไม่ผ่านเครื่อง
-            </p>
-          </div>
-          <div className="rounded-xl border border-amber-100 bg-amber-50/70 px-3.5 py-3">
-            <div className="text-xs font-medium text-amber-900/80">
-              เบิกเงินสดที่ถอนแล้ว
-            </div>
-            <div className="mt-0.5 text-lg font-semibold tabular-nums text-amber-800">
-              {formatReportBaht(today.expenseCashOutAmount, false)}
-            </div>
-            <p className="mt-1 text-[11px] text-amber-900/70">
-              {formatCount(today.expenseCashOutCount)} รายการ · ไม่ใช่ยอดขาย
-              (หักจากยอดในเครื่องแล้ว)
-            </p>
-          </div>
-          <div className="rounded-xl border border-rose-100 bg-rose-50/70 px-3.5 py-3">
-            <div className="text-xs font-medium text-rose-800/80">
-              คืนเงินเข้าตู้สำเร็จ
-            </div>
-            <div className="mt-0.5 text-lg font-semibold tabular-nums text-rose-600">
-              −{formatReportBaht(today.expenseCashReturnIn, false)}
-            </div>
-            <p className="mt-1 text-[11px] text-rose-800/70">
-              {formatCount(today.expenseCashReturnCount)} รายการ · อยู่ในเงินสดเครื่อง
-              แต่ไม่ใช่ยอดขาย PARTS9
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-3">
-            <div className="text-xs font-medium text-slate-600">ยอดปรับปรุงสุทธิ</div>
-            <div className="mt-0.5 text-lg font-semibold tabular-nums text-slate-800">
-              {today.parts9AdjustmentNet >= 0 ? "+" : ""}
-              {formatReportBaht(today.parts9AdjustmentNet, false)}
-            </div>
-            <p className="mt-1 text-[11px] text-slate-500">
-              +โอนนอกระบบ − คืนเงินเข้าตู้
-            </p>
-          </div>
-        </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-emerald-100 bg-emerald-50/80 px-4 py-3.5">
-            <div className="text-xs font-semibold text-emerald-800">
-              ยอดสุทธิสำหรับเทียบ PARTS9
-            </div>
-            <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-emerald-700 sm:text-3xl">
-              {formatReportBaht(today.parts9ComparableNet)}
-            </div>
-            <p className="mt-1.5 text-[11px] leading-snug text-emerald-800/75">
-              ยอดรับชำระสุทธิ {formatReportBaht(today.settledNet, false)}
-              {" + "}โอนนอกระบบ {formatReportBaht(today.externalTransferIn, false)}
-              {" − "}คืนเงินเข้าตู้ {formatReportBaht(today.expenseCashReturnIn, false)}
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3.5">
-            <div className="text-xs font-semibold text-slate-700">
-              ส่วนต่างจากยอดในเครื่องหลังหักเบิก
-            </div>
-            <div
-              className={cn(
-                "mt-1 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl",
-                today.parts9MachineDiff === 0
-                  ? "text-slate-700"
-                  : today.parts9MachineDiff > 0
-                    ? "text-teal-700"
-                    : "text-rose-600"
-              )}
-            >
-              {today.parts9MachineDiff > 0 ? "+" : ""}
-              {formatReportBaht(today.parts9MachineDiff)}
-            </div>
-            <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
-              เทียบ PARTS9 {formatReportBaht(today.parts9ComparableNet, false)}
-              {" − "}หลังหักเบิก {formatReportBaht(today.settledNetAfterExpense, false)}
-              {" = "}โอนนอกระบบ − คืนเงินเข้าตู้ + เบิกเงิน
-            </p>
-          </div>
-        </div>
-        {(today.expenseCashReturns ?? []).length > 0 ? (
-          <div className="mt-3 overflow-x-auto rounded-xl border border-slate-100">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-slate-50 text-left text-xs text-slate-500">
-                  <th className="px-3 py-2 font-medium">คืนเข้าตู้</th>
-                  <th className="px-3 py-2 font-medium">คำขอเบิก</th>
-                  <th className="px-3 py-2 font-medium">เหตุผล</th>
-                  <th className="px-3 py-2 text-right font-medium">ยอด</th>
-                </tr>
-              </thead>
-              <tbody>
-                {today.expenseCashReturns.map((row) => (
-                  <tr key={row.id} className="border-t border-slate-100">
-                    <td className="px-3 py-1.5 text-slate-700">
-                      {row.returnShortCode != null
-                        ? `EXR${row.returnShortCode}`
-                        : row.tigerPaymentNo ?? "—"}
-                    </td>
-                    <td className="px-3 py-1.5 text-slate-700">
-                      {row.requestShortCode != null
-                        ? `#${row.requestShortCode}`
-                        : "—"}
-                    </td>
-                    <td
-                      className="max-w-[16rem] truncate px-3 py-1.5 text-slate-600"
-                      title={row.reason}
-                    >
-                      {row.reason}
-                    </td>
-                    <td className="px-3 py-1.5 text-right font-medium tabular-nums text-rose-600">
-                      {formatReportBaht(row.amount, false)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
       </section>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(20rem,0.9fr)]">
@@ -534,6 +417,12 @@ export default function TigerPayDailyReport({
               iconClass="bg-amber-50 text-amber-700"
               label="เบิกเงิน (แชทบอท)"
               count={today.expenseCashOutCount}
+            />
+            <CountRow
+              icon={<Wallet className="h-4 w-4" />}
+              iconClass="bg-rose-50 text-rose-600"
+              label="คืนเงินเข้าตู้"
+              count={today.expenseCashReturnCount}
             />
             <CountRow
               icon={<Ban className="h-4 w-4" />}
