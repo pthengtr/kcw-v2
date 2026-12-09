@@ -189,9 +189,19 @@ export type VatRegisterRow = {
   doc_month?: string | null;
   /** Month that accounting uses for this line. doc_month overrides upload month. */
   accounting_month?: string | null;
-  /** First and last evidence upload, when present. */
+  /** First and last evidence upload (any kind), when present. */
   first_uploaded_at?: string | null;
   last_uploaded_at?: string | null;
+  /** First invoice upload; drives DOC month when doc_month is unset. */
+  first_invoice_uploaded_at?: string | null;
+  /** First / last receipt upload timestamps. */
+  first_receipt_uploaded_at?: string | null;
+  last_receipt_uploaded_at?: string | null;
+  /**
+   * Receipt tracking date (YYYY-MM-DD). Explicit evidence.receipt_date, else
+   * Bangkok calendar day of the first receipt upload.
+   */
+  receipt_date?: string | null;
   invoice_count: number;
   receipt_count: number;
   /** Images already attached on the expense bill (expense rows only). */
@@ -283,10 +293,12 @@ export const VAT_GENERATED_ACCT_SHEETS = new Set([
 
 /**
  * Month used in the “ตามเดือนที่ส่งบัญชี” view (YYYY-MM).
- * Priority: explicit doc_month → bill month for TAR/TO/TAD family → upload −10 days.
+ * Priority: explicit doc_month → bill month for TAR/TO/TAD family →
+ * first invoice upload −10 days. Receipt uploads never set DOC month.
  */
 export function vatAccountingMonth(input: {
   docMonth?: string | null;
+  /** Prefer invoice upload time; receipt-only timestamps must not be passed. */
   uploadedAt?: string | Date | null;
   billDate: string;
   sheet: string;
@@ -304,6 +316,33 @@ export function vatAccountingMonth(input: {
   }
   if (input.uploadedAt) return vatUploadDocMonth(input.uploadedAt);
   return null;
+}
+
+/** YYYY-MM-DD tracking date from an upload timestamp (Bangkok calendar day). */
+export function vatReceiptDateFromUpload(
+  uploadedAt: Date | string | null | undefined
+): string | null {
+  if (!uploadedAt) return null;
+  const date = typeof uploadedAt === "string" ? new Date(uploadedAt) : uploadedAt;
+  if (Number.isNaN(date.getTime())) return null;
+  // Asia/Bangkok = UTC+7 year-round (no DST).
+  const bkk = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  const y = bkk.getUTCFullYear();
+  const m = String(bkk.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(bkk.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** Explicit receipt_date wins; else Bangkok day of first receipt upload. */
+export function resolveVatReceiptDate(input: {
+  receiptDate?: string | null;
+  firstReceiptUploadedAt?: string | Date | null;
+}): string | null {
+  const explicit = input.receiptDate?.trim();
+  if (explicit && /^\d{4}-\d{2}-\d{2}/.test(explicit)) {
+    return explicit.slice(0, 10);
+  }
+  return vatReceiptDateFromUpload(input.firstReceiptUploadedAt);
 }
 
 /** Split an inclusive (after-VAT) total the same way as a printed 7% tax bill. */
@@ -619,6 +658,10 @@ export function applyIssuedFullInvoices(
       accounting_month: accountingMonth,
       first_uploaded_at: null,
       last_uploaded_at: null,
+      first_invoice_uploaded_at: null,
+      first_receipt_uploaded_at: null,
+      last_receipt_uploaded_at: null,
+      receipt_date: null,
       // The issued to_bill.invoices row is the tax invoice; no upload needed.
       invoice_count: 1,
       receipt_count: 0,

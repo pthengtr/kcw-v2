@@ -25,7 +25,9 @@ import {
   vatRegisterInUploadDateRange,
   vatRegisterKpiMatch,
   vatRegisterMatchesQuery,
+  resolveVatReceiptDate,
   vatReportingMonth,
+  vatReceiptDateFromUpload,
   vatRegisterSheetTabs,
   vatRequiresReceipt,
   vatSheetLabel,
@@ -124,6 +126,55 @@ describe("vat accounting month", () => {
         uploadedAt: "2026-11-08T05:00:00.000Z",
       })
     ).toBe("2026-09");
+  });
+
+  it("ignores receipt-only uploads for DOC month (invoice timestamp required)", () => {
+    // Receipt upload alone must not be passed as uploadedAt by callers.
+    expect(
+      vatAccountingMonth({
+        billDate: "2026-06-01",
+        sheet: "เครดิต",
+        uploadedAt: null,
+      })
+    ).toBeNull();
+  });
+
+  it("uses invoice upload time when both invoice and receipt exist", () => {
+    expect(
+      vatAccountingMonth({
+        billDate: "2026-06-01",
+        sheet: "เครดิต",
+        // First invoice on 4 Dec → DOC Nov (Bangkok −10 days).
+        uploadedAt: "2026-12-04T05:19:37.819142Z",
+      })
+    ).toBe("2026-11");
+  });
+});
+
+describe("vat receipt date", () => {
+  it("maps an upload timestamp to the Bangkok calendar day", () => {
+    // 8 Dec 2026 02:40 UTC = 09:40 Bangkok → 2026-12-08
+    expect(vatReceiptDateFromUpload("2026-12-08T02:40:01.407917Z")).toBe(
+      "2026-12-08"
+    );
+  });
+
+  it("prefers an explicit receipt_date over the upload day", () => {
+    expect(
+      resolveVatReceiptDate({
+        receiptDate: "2026-06-15",
+        firstReceiptUploadedAt: "2026-12-08T02:40:01.407917Z",
+      })
+    ).toBe("2026-06-15");
+  });
+
+  it("falls back to the first receipt upload day when unset", () => {
+    expect(
+      resolveVatReceiptDate({
+        receiptDate: null,
+        firstReceiptUploadedAt: "2026-12-08T02:40:01.407917Z",
+      })
+    ).toBe("2026-12-08");
   });
 });
 

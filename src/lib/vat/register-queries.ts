@@ -105,6 +105,18 @@ export async function fetchVatRegister(
         ? asString(row.first_uploaded_at)
         : null,
       last_uploaded_at: row.last_uploaded_at ? asString(row.last_uploaded_at) : null,
+      first_invoice_uploaded_at: row.first_invoice_uploaded_at
+        ? asString(row.first_invoice_uploaded_at)
+        : null,
+      first_receipt_uploaded_at: row.first_receipt_uploaded_at
+        ? asString(row.first_receipt_uploaded_at)
+        : null,
+      last_receipt_uploaded_at: row.last_receipt_uploaded_at
+        ? asString(row.last_receipt_uploaded_at)
+        : null,
+      receipt_date: row.receipt_date
+        ? asString(row.receipt_date).slice(0, 10)
+        : null,
       invoice_count: displayInvoiceCount(
         asString(row.sheet),
         asNumber(row.invoice_count),
@@ -554,6 +566,16 @@ export function normalizeVatDocMonth(
   const text = value.trim().slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(text)) return null;
   return monthStartIso(text);
+}
+
+/** YYYY-MM-DD receipt tracking date; empty → null. */
+export function normalizeVatReceiptDate(
+  value: string | null | undefined
+): string | null {
+  if (!value) return null;
+  const text = value.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  return text;
 }
 
 export async function findVatRegisterLine(
