@@ -12,6 +12,7 @@ import {
   classifyVoucherCash,
   formatThaiMonth,
   hopperItemCounts,
+  isExpenseCashReturnAttempt,
   isExpenseCashVoucher,
   mapCashSnapshot,
   rollupTigerPayDay,
@@ -608,6 +609,28 @@ describe("expense cash vouchers", () => {
     expect(isExpenseCashVoucher({ pos_bill_number: "KCN6908-0280" })).toBe(
       false
     );
+    expect(
+      isExpenseCashVoucher({
+        pos_bill_id: "expense-cash-return:abc",
+        pos_bill_number: "EXR7",
+      })
+    ).toBe(false);
+  });
+
+  it("detects cash returns by expense-cash-return id or EXR number", () => {
+    expect(
+      isExpenseCashReturnAttempt({
+        pos_bill_id: "expense-cash-return:abc",
+        pos_bill_number: "EXR7",
+      })
+    ).toBe(true);
+    expect(isExpenseCashReturnAttempt({ pos_bill_number: "EXR8" })).toBe(true);
+    expect(
+      isExpenseCashReturnAttempt({
+        pos_bill_id: "expense-cash:abc",
+        pos_bill_number: "EXC3",
+      })
+    ).toBe(false);
   });
 
   it("splits expense cash out of CN and subtracts both from cash net", () => {
@@ -684,6 +707,168 @@ describe("expense cash vouchers", () => {
         posBillNumber: "EXC7",
       }),
     ]);
+    expect(rollup.expenseCashReturnIn).toBe(0);
+    expect(rollup.parts9ComparableNet).toBe(rollup.settledNet);
+    expect(rollup.parts9MachineDiff).toBe(rollup.expenseCashOutAmount);
+  });
+
+  it("keeps cash returns in machine totals but strips them for PARTS9", () => {
+    const rollup = rollupTigerPayDay({
+      date: "2026-12-09",
+      shopCode: "1",
+      transactions: [
+        txn({
+          tiger_payment_id: 1,
+          payment_no: "PA-SALE",
+          payment_type: "cash",
+          status: "success",
+          amount: 1000,
+          total_pay: 1000,
+          change_amount: 0,
+          tiger_created_at: "2026-12-09T10:00:00+07:00",
+          tiger_updated_at: "2026-12-09T10:00:00+07:00",
+          payload: {},
+        }),
+        txn({
+          tiger_payment_id: 10072,
+          payment_no: "PA2612090069",
+          payment_type: "cash",
+          status: "success",
+          amount: 84,
+          total_pay: 84,
+          change_amount: 0,
+          tiger_created_at: "2026-12-09T14:10:00+07:00",
+          tiger_updated_at: "2026-12-09T14:10:00+07:00",
+          payload: {},
+        }),
+        txn({
+          tiger_payment_id: 10091,
+          payment_no: "PA2612090088",
+          payment_type: "cash",
+          status: "success",
+          amount: 209,
+          total_pay: 209,
+          change_amount: 0,
+          tiger_created_at: "2026-12-09T16:17:00+07:00",
+          tiger_updated_at: "2026-12-09T16:17:00+07:00",
+          payload: {},
+        }),
+      ],
+      attempts: [
+        {
+          tiger_payment_id: 10072,
+          pos_bill_id: "expense-cash-return:ret-7",
+          pos_bill_number: "EXR7",
+          amount: 84,
+          submitted_by_name: "Staff",
+        },
+        {
+          tiger_payment_id: 10091,
+          pos_bill_id: "expense-cash-return:ret-8",
+          pos_bill_number: "EXR8",
+          amount: 209,
+          submitted_by_name: "Staff",
+        },
+      ],
+      vouchers: [
+        {
+          id: "exc-1",
+          pos_bill_id: "expense-cash:req-139",
+          pos_bill_number: "EXC139",
+          voucher_num: "1",
+          amount: 1000,
+          status: "used",
+          created_at: "2026-12-09T13:00:00+07:00",
+          updated_at: "2026-12-09T13:05:00+07:00",
+        },
+      ],
+      expenseCashRequests: [
+        {
+          id: "req-139",
+          short_code: 139,
+          reason: "ค่าของใช้ภายในร้าน",
+          voucher_attempt_id: "exc-1",
+          amount: 1000,
+          status: "paid",
+        },
+      ],
+      externalTransferRows: [
+        {
+          id: "x1",
+          pos_bill_number: "B1",
+          bill_amount: 1140,
+          amount_match: true,
+          ai_status: "ok",
+          status: "recorded",
+          submitted_by_name: "Ops",
+          created_at: "2026-12-09T11:00:00+07:00",
+        },
+      ],
+      expenseCashReturns: [
+        {
+          id: "ret-7",
+          short_code: 7,
+          amount: 84,
+          status: "returned",
+          source_request_id: "req-139",
+          request_short_code: 139,
+          request_reason: "ค่าของใช้ภายในร้าน",
+          tiger_payment_id: 10072,
+          tiger_payment_no: "PA2612090069",
+          returned_at: "2026-12-09T14:10:55+07:00",
+          returner_name: "Staff",
+        },
+        {
+          id: "ret-8",
+          short_code: 8,
+          amount: 209,
+          status: "returned",
+          source_request_id: "req-140",
+          request_short_code: 140,
+          request_reason: "ส่งเอกสารบัญชี",
+          tiger_payment_id: 10091,
+          tiger_payment_no: "PA2612090088",
+          returned_at: "2026-12-09T16:18:01+07:00",
+          returner_name: "Staff",
+        },
+      ],
+    });
+
+    // Machine truth still includes the 84+209 cash returns.
+    expect(rollup.cashIn).toBe(1293);
+    expect(rollup.settledNet).toBe(1293);
+    expect(rollup.expenseCashOutAmount).toBe(1000);
+    expect(rollup.settledNetAfterExpense).toBe(293);
+
+    expect(rollup.expenseCashReturnIn).toBe(293);
+    expect(rollup.expenseCashReturnCount).toBe(2);
+    expect(rollup.externalTransferIn).toBe(1140);
+    expect(rollup.parts9AdjustmentNet).toBe(847); // 1140 - 293
+    expect(rollup.parts9ComparableNet).toBe(2140); // 1293 + 1140 - 293
+    expect(rollup.parts9MachineDiff).toBe(1847); // 2140 - 293
+    expect(rollup.parts9MachineDiff).toBe(
+      rollup.externalTransferIn -
+        rollup.expenseCashReturnIn +
+        rollup.expenseCashOutAmount
+    );
+    expect(rollup.expenseCashReturns).toEqual([
+      expect.objectContaining({
+        requestShortCode: 140,
+        amount: 209,
+      }),
+      expect.objectContaining({
+        requestShortCode: 139,
+        amount: 84,
+      }),
+    ]);
+    expect(
+      rollup.bills.find((b) => b.tigerPaymentId === 10072)?.expenseCashReturn
+    ).toEqual(
+      expect.objectContaining({
+        requestShortCode: 139,
+        returnShortCode: 7,
+      })
+    );
   });
 });
 

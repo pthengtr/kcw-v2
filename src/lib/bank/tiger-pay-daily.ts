@@ -33,6 +33,12 @@ export type TigerPayDailyBill = {
     flagged: boolean;
     slipAmount: number | null;
   };
+  /** Cash return into Tiger from an expense-cash advance (EXR) — still in cashIn. */
+  expenseCashReturn?: {
+    id: string | null;
+    returnShortCode: number | null;
+    requestShortCode: number | null;
+  };
 };
 
 export type TigerPayDailyFloor = {
@@ -45,6 +51,7 @@ export type TigerPayDailyFloor = {
 
 type DailyAttempt = {
   tiger_payment_id: number | null;
+  pos_bill_id?: string | null;
   pos_bill_number: string | null;
   submitted_by_name: string | null;
   created_at?: string | null;
@@ -77,6 +84,21 @@ export type DailyExpenseCashRequest = {
   voucher_attempt_id?: string | null;
   updated_at?: string | null;
   created_at?: string | null;
+};
+
+export type DailyExpenseCashReturn = {
+  id: string;
+  short_code?: number | null;
+  amount?: number | string | null;
+  status?: string | null;
+  source_request_id?: string | null;
+  request_short_code?: number | null;
+  request_reason?: string | null;
+  tiger_payment_id?: number | null;
+  tiger_payment_no?: string | null;
+  returned_at?: string | null;
+  created_at?: string | null;
+  returner_name?: string | null;
 };
 
 export type VoucherCashDirection = "out" | "none";
@@ -114,15 +136,41 @@ export type TigerPayDailyExpenseCash = {
   superseded: boolean;
 };
 
+export type TigerPayDailyExpenseCashReturn = {
+  id: string;
+  returnShortCode: number | null;
+  requestId: string | null;
+  requestShortCode: number | null;
+  reason: string;
+  amount: number;
+  tigerPaymentId: number | null;
+  tigerPaymentNo: string | null;
+  returnerName: string | null;
+  at: string | null;
+};
+
 /** Chatbot เบิกเงิน vouchers use pos_bill_id expense-cash:{uuid} and EXC{n} bill numbers. */
 export function isExpenseCashVoucher(row: {
   pos_bill_id?: string | null;
   pos_bill_number?: string | null;
 }): boolean {
   const billId = (row.pos_bill_id ?? "").trim().toLowerCase();
+  // Returns use expense-cash-return: — do not treat them as withdrawals.
+  if (billId.startsWith("expense-cash-return:")) return false;
   if (billId.startsWith("expense-cash:")) return true;
   const billNo = (row.pos_bill_number ?? "").trim().toUpperCase();
   return billNo.startsWith("EXC");
+}
+
+/** Unused advance returned into Tiger: expense-cash-return:{uuid} / EXR{n}. */
+export function isExpenseCashReturnAttempt(row: {
+  pos_bill_id?: string | null;
+  pos_bill_number?: string | null;
+}): boolean {
+  const billId = (row.pos_bill_id ?? "").trim().toLowerCase();
+  if (billId.startsWith("expense-cash-return:")) return true;
+  const billNo = (row.pos_bill_number ?? "").trim().toUpperCase();
+  return billNo.startsWith("EXR");
 }
 
 export type TigerPayDailyException = {
@@ -181,6 +229,27 @@ export type TigerPayDailyRollup = {
   expenseCash: TigerPayDailyExpenseCash[];
   expenseCashOutCount: number;
   expenseCashOutAmount: number;
+  /**
+   * Unused advance cash put back into Tiger (EXR). Still counted in cashIn /
+   * settledNet (machine truth) but excluded from PARTS9-comparable net.
+   */
+  expenseCashReturns: TigerPayDailyExpenseCashReturn[];
+  expenseCashReturnCount: number;
+  expenseCashReturnIn: number;
+  /**
+   * Net adjustment to settledNet for PARTS9 sales compare:
+   * + externalTransferIn − expenseCashReturnIn.
+   * Expense withdrawals are already outside settledNet (not sales).
+   */
+  parts9AdjustmentNet: number;
+  /** settledNet + parts9AdjustmentNet — compare to PARTS9 daily sales. */
+  parts9ComparableNet: number;
+  /**
+   * parts9ComparableNet − settledNetAfterExpense
+   * (= externalTransferIn − expenseCashReturnIn + expenseCashOutAmount).
+   * Explains machine-after-expense vs PARTS9-comparable gap.
+   */
+  parts9MachineDiff: number;
 };
 
 export type TigerPayCashSnapshot = {
@@ -463,6 +532,7 @@ export function rollupTigerPayDay(input: {
   cloudQrRows?: TigerPayCloudQrRow[];
   externalTransferRows?: TigerPayExternalTransferRow[];
   expenseCashRequests?: DailyExpenseCashRequest[];
+  expenseCashReturns?: DailyExpenseCashReturn[];
 }): TigerPayDailyRollup {
   const rows = input.transactions.filter((row) => {
     if (input.shopCode && row.shop_code && row.shop_code !== input.shopCode) {
@@ -476,6 +546,15 @@ export function rollupTigerPayDay(input: {
     if (attempt.tiger_payment_id == null) continue;
     if (!attemptByPayment.has(attempt.tiger_payment_id)) {
       attemptByPayment.set(attempt.tiger_payment_id, attempt);
+    }
+  }
+
+  const returnByPaymentId = new Map<number, DailyExpenseCashReturn>();
+  for (const row of input.expenseCashReturns ?? []) {
+    if ((row.status ?? "").trim().toLowerCase() !== "returned") continue;
+    if (row.tiger_payment_id == null) continue;
+    if (!returnByPaymentId.has(row.tiger_payment_id)) {
+      returnByPaymentId.set(row.tiger_payment_id, row);
     }
   }
 
@@ -506,6 +585,9 @@ export function rollupTigerPayDay(input: {
   let otherCount = 0;
   let changeBillCount = 0;
   let unspecifiedIn = 0;
+  const expenseCashReturns: TigerPayDailyExpenseCashReturn[] = [];
+  let expenseCashReturnIn = 0;
+  const seenReturnIds = new Set<string>();
 
   for (const row of rows) {
     const status = (row.status ?? "").trim().toLowerCase();
@@ -514,6 +596,11 @@ export function rollupTigerPayDay(input: {
     const totalPay = money(row.total_pay);
     const changeAmount = money(row.change_amount);
     const attempt = attemptByPayment.get(row.tiger_payment_id);
+    const returnRow = returnByPaymentId.get(row.tiger_payment_id);
+    const isCashReturn =
+      status === "success" &&
+      paymentType === "cash" &&
+      (Boolean(returnRow) || isExpenseCashReturnAttempt(attempt ?? {}));
     const posAmount = attemptPosAmount(attempt);
     const payment = paymentObject(row.payload);
     const inserted = paymentCashList(payment);
@@ -531,7 +618,7 @@ export function rollupTigerPayDay(input: {
     if (status === "success") {
       billed += amount;
       posBilled += posAmount ?? amount;
-      if (paymentType === "cash" && posAmount != null) {
+      if (paymentType === "cash" && posAmount != null && !isCashReturn) {
         const remainder = roundMoney(posAmount - amount);
         if (remainder > 0.0001) {
           billFloorRemainder = remainder;
@@ -559,6 +646,7 @@ export function rollupTigerPayDay(input: {
       }
       if (paymentType === "cash") {
         cashSuccessCount += 1;
+        // Machine truth: returns still enter the cashbox (keep in cashIn).
         cashIn += totalPay;
         changeOut += changeAmount;
         if (changeAmount > 0) changeBillCount += 1;
@@ -566,6 +654,33 @@ export function rollupTigerPayDay(input: {
         const gap = totalPay - listedIn;
         if (gap > 0.009) unspecifiedIn += gap;
         for (const piece of changePieces) bump(denomOut, String(piece.value), piece.amount);
+        if (isCashReturn) {
+          const returnAmount = totalPay > 0 ? totalPay : amount;
+          expenseCashReturnIn = roundMoney(expenseCashReturnIn + returnAmount);
+          const returnId =
+            returnRow?.id ??
+            `exr-${row.tiger_payment_id ?? row.payment_no}`;
+          if (!seenReturnIds.has(returnId)) {
+            seenReturnIds.add(returnId);
+            const reason = (returnRow?.request_reason ?? "").trim() || "คืนเงินเข้าตู้";
+            expenseCashReturns.push({
+              id: returnId,
+              returnShortCode:
+                returnRow?.short_code != null ? Number(returnRow.short_code) : null,
+              requestId: returnRow?.source_request_id ?? null,
+              requestShortCode:
+                returnRow?.request_short_code != null
+                  ? Number(returnRow.request_short_code)
+                  : null,
+              reason,
+              amount: returnAmount,
+              tigerPaymentId: row.tiger_payment_id,
+              tigerPaymentNo: row.payment_no,
+              returnerName: returnRow?.returner_name ?? attempt?.submitted_by_name ?? null,
+              at: returnRow?.returned_at || at,
+            });
+          }
+        }
       } else if (paymentType === "qr" || paymentType === "promptpay") {
         qrSuccessCount += 1;
         qrPromptpayIn += totalPay;
@@ -607,6 +722,17 @@ export function rollupTigerPayDay(input: {
       posBillNumber: attempt?.pos_bill_number ?? null,
       submittedByName: attempt?.submitted_by_name ?? null,
       at: row.tiger_created_at || row.last_received_at,
+      expenseCashReturn: isCashReturn
+        ? {
+            id: returnRow?.id ?? null,
+            returnShortCode:
+              returnRow?.short_code != null ? Number(returnRow.short_code) : null,
+            requestShortCode:
+              returnRow?.request_short_code != null
+                ? Number(returnRow.request_short_code)
+                : null,
+          }
+        : undefined,
     });
   }
 
@@ -786,12 +912,21 @@ export function rollupTigerPayDay(input: {
   // Cashbox confirmed in (success payments) minus cashbox confirmed CN out.
   // Cancelled CN is always pre-redeem — never cash in.
   // Expense cash is not a sales / POS credit note — keep cashNet/settledNet
-  // POS-comparable, and expose after-expense totals for machine truth.
+  // POS-comparable for machine+CN, and expose after-expense for machine truth.
+  // Cash returns (EXR) stay in cashIn/settledNet (money did enter the box) but
+  // are stripped in parts9ComparableNet so PARTS9 sales are not inflated.
   const billedNet = roundMoney(billed - voucherUsedAmount);
   const cashNet = roundMoney(cashIn - changeOut - voucherUsedAmount);
   const settledNet = roundMoney(cashNet + qrPromptpayIn);
   const cashNetAfterExpense = roundMoney(cashNet - expenseCashOutAmount);
   const settledNetAfterExpense = roundMoney(settledNet - expenseCashOutAmount);
+  const parts9AdjustmentNet = roundMoney(
+    externalTransferIn - expenseCashReturnIn
+  );
+  const parts9ComparableNet = roundMoney(settledNet + parts9AdjustmentNet);
+  const parts9MachineDiff = roundMoney(
+    parts9ComparableNet - settledNetAfterExpense
+  );
 
   return {
     date: input.date,
@@ -838,6 +973,14 @@ export function rollupTigerPayDay(input: {
     ),
     expenseCashOutCount: expenseCashOut.length,
     expenseCashOutAmount,
+    expenseCashReturns: expenseCashReturns.sort((a, b) =>
+      (b.at ?? "").localeCompare(a.at ?? "")
+    ),
+    expenseCashReturnCount: expenseCashReturns.length,
+    expenseCashReturnIn,
+    parts9AdjustmentNet,
+    parts9ComparableNet,
+    parts9MachineDiff,
   };
 }
 

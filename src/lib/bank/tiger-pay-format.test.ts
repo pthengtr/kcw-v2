@@ -85,11 +85,13 @@ describe("Tiger Pay query schema usage", () => {
     expect(queries).toContain('.from("cash_command")');
     expect(queries).toContain('.from("payment_attempt")');
     expect(queries).toContain(
-      "tiger_payment_id,pos_bill_number,submitted_by_name,created_at,amount"
+      "tiger_payment_id,pos_bill_id,pos_bill_number,submitted_by_name,created_at,amount"
     );
+    expect(queries).toContain("getExpenseCashReturnsForWindow");
+    expect(queries).toContain('.from("expense_cash_return")');
     expect(queries).toContain('.from("voucher_attempt")');
     expect(queries).toContain(
-      "id,pos_bill_number,voucher_num,amount,status,raw_status,raw_last_show,submitted_by_name,created_at,updated_at"
+      "id,pos_bill_id,pos_bill_number,voucher_num,amount,status,raw_status,raw_last_show,submitted_by_name,created_at,updated_at"
     );
     expect(queries).toContain('.gte("updated_at"');
     expect(queries).toContain("getTigerPayKbankQrMonthSum");
