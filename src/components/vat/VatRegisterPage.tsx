@@ -55,10 +55,12 @@ import {
   splitInclusiveVat,
   tadRefFromToRemark,
   toggleVatSheetSelection,
+  resolveVatReceiptDate,
   vatAccountingMonth,
   vatBillDrill,
   vatInvoiceLabel,
   vatLineKey,
+  vatReceiptDateFromUpload,
   vatRegisterInDateRange,
   vatRegisterInUploadDateRange,
   vatRegisterSheetTabs,
@@ -1295,6 +1297,7 @@ function LineDialog({
   const [paidOn, setPaidOn] = useState("");
   const [note, setNote] = useState("");
   const [docMonth, setDocMonth] = useState("");
+  const [receiptDate, setReceiptDate] = useState("");
   const [beforeVat, setBeforeVat] = useState("");
   const [vatAmount, setVatAmount] = useState("");
   const [afterVat, setAfterVat] = useState("");
@@ -1338,6 +1341,7 @@ function LineDialog({
     setPaidOn(row.paid_on ?? "");
     setNote(row.note ?? "");
     setDocMonth(row.doc_month ? row.doc_month.slice(0, 7) : "");
+    setReceiptDate(row.receipt_date ? row.receipt_date.slice(0, 10) : "");
     setBeforeVat(String(row.before_vat));
     setVatAmount(String(row.vat));
     setAfterVat(String(row.after_vat));
@@ -1446,6 +1450,45 @@ function LineDialog({
         );
       }
       for (const key of keys) onSaved(key, patch);
+      setMessage("บันทึกแล้ว");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveReceiptDate() {
+    if (!row) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/vat/register/${row.line_key}/receipt-date`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branch: row.branch,
+          side: row.side,
+          sheet: row.sheet,
+          billNo: row.bill_no,
+          billDate: row.bill_date,
+          sourceRef: row.source_ref,
+          reportMonth: row.report_month,
+          receiptDate: receiptDate || null,
+        }),
+      });
+      const json = (await res.json()) as {
+        error?: string;
+        receiptDate?: string | null;
+      };
+      if (!res.ok) throw new Error(json.error || "บันทึกไม่สำเร็จ");
+      const stored = json.receiptDate ?? null;
+      const resolved = resolveVatReceiptDate({
+        receiptDate: stored,
+        firstReceiptUploadedAt: row.first_receipt_uploaded_at,
+      });
+      onSaved(row.line_key, { receipt_date: resolved });
+      setReceiptDate(resolved ?? "");
       setMessage("บันทึกแล้ว");
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
@@ -1569,9 +1612,18 @@ function LineDialog({
           ? row.receipt_count + prepared.length
           : row.receipt_count;
       const uploadedAt = new Date().toISOString();
+      const firstInvoiceAt =
+        kind === "invoice"
+          ? (row.first_invoice_uploaded_at ?? uploadedAt)
+          : row.first_invoice_uploaded_at ?? null;
+      const firstReceiptAt =
+        kind === "receipt"
+          ? (row.first_receipt_uploaded_at ?? uploadedAt)
+          : row.first_receipt_uploaded_at ?? null;
+      // DOC month follows invoice uploads only — never receipt.
       const acctYm = vatAccountingMonth({
         docMonth: row.doc_month,
-        uploadedAt: row.first_uploaded_at ?? uploadedAt,
+        uploadedAt: firstInvoiceAt,
         billDate: row.bill_date,
         sheet: row.sheet,
         issuedFullInvoice: Boolean(row.full_invoice_docno),
@@ -1581,8 +1633,28 @@ function LineDialog({
         receipt_count: receiptCount,
         first_uploaded_at: row.first_uploaded_at ?? uploadedAt,
         last_uploaded_at: uploadedAt,
-        accounting_month: acctYm ? monthStartIso(acctYm) : row.accounting_month,
+        first_invoice_uploaded_at: firstInvoiceAt,
+        first_receipt_uploaded_at: firstReceiptAt,
+        last_receipt_uploaded_at:
+          kind === "receipt"
+            ? uploadedAt
+            : row.last_receipt_uploaded_at ?? null,
+        receipt_date:
+          kind === "receipt"
+            ? resolveVatReceiptDate({
+                receiptDate: row.receipt_date,
+                firstReceiptUploadedAt: firstReceiptAt,
+              })
+            : row.receipt_date ?? null,
+        accounting_month: acctYm
+          ? monthStartIso(acctYm)
+          : kind === "invoice"
+            ? null
+            : row.accounting_month,
       });
+      if (kind === "receipt" && !receiptDate) {
+        setReceiptDate(vatReceiptDateFromUpload(firstReceiptAt) ?? "");
+      }
     } catch (err) {
       const message =
         err instanceof VatUploadPrepareError
@@ -1788,15 +1860,34 @@ function LineDialog({
                   rows={2}
                 />
               </label>
-              <label className="grid gap-1 text-sm">
-                <span>เดือนเอกสารบัญชี</span>
-                <Input
-                  type="month"
-                  value={docMonth}
-                  disabled={readOnly || busy}
-                  onChange={(event) => setDocMonth(event.target.value)}
-                />
-              </label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="grid gap-1 text-sm">
+                  <span>เดือนเอกสารบัญชี</span>
+                  <Input
+                    type="month"
+                    value={docMonth}
+                    disabled={readOnly || busy}
+                    onChange={(event) => setDocMonth(event.target.value)}
+                  />
+                  <span className="text-[11px] text-slate-500">
+                    จากใบกำกับเท่านั้น — ใบเสร็จไม่เปลี่ยนเดือนเอกสาร
+                  </span>
+                </label>
+                {vatRequiresReceipt(row.sheet) ? (
+                  <label className="grid gap-1 text-sm">
+                    <span>วันที่ใบเสร็จ</span>
+                    <Input
+                      type="date"
+                      value={receiptDate}
+                      disabled={readOnly || busy}
+                      onChange={(event) => setReceiptDate(event.target.value)}
+                    />
+                    <span className="text-[11px] text-slate-500">
+                      สำหรับติดตามเท่านั้น ไม่กระทบเดือนเอกสาร
+                    </span>
+                  </label>
+                ) : null}
+              </div>
               {row.side === "purchase" ? (
                 <div className="grid gap-2 rounded-md border border-slate-200 p-3">
                   <p className="text-sm font-medium text-slate-800">
@@ -1888,6 +1979,16 @@ function LineDialog({
                   >
                     บันทึกเดือนเอกสาร
                   </Button>
+                  {vatRequiresReceipt(row.sheet) ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void saveReceiptDate()}
+                      disabled={busy}
+                    >
+                      บันทึกวันที่ใบเสร็จ
+                    </Button>
+                  ) : null}
                 </div>
               )}
             </div>
