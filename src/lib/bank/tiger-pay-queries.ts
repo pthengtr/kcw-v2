@@ -269,6 +269,7 @@ export async function getTigerPayAttemptsForWindow(
 ): Promise<
   Array<{
     tiger_payment_id: number | null;
+    pos_bill_id: string | null;
     pos_bill_number: string | null;
     submitted_by_name: string | null;
     created_at: string | null;
@@ -277,7 +278,9 @@ export async function getTigerPayAttemptsForWindow(
 > {
   const { data, error } = await tigerPay(supabase)
     .from("payment_attempt")
-    .select("tiger_payment_id,pos_bill_number,submitted_by_name,created_at,amount")
+    .select(
+      "tiger_payment_id,pos_bill_id,pos_bill_number,submitted_by_name,created_at,amount"
+    )
     .gte("created_at", input.fromIso)
     .lt("created_at", input.toIso)
     .order("created_at", { ascending: false })
@@ -285,6 +288,7 @@ export async function getTigerPayAttemptsForWindow(
   if (error) throw new Error(error.message);
   return (data ?? []) as Array<{
     tiger_payment_id: number | null;
+    pos_bill_id: string | null;
     pos_bill_number: string | null;
     submitted_by_name: string | null;
     created_at: string | null;
@@ -447,6 +451,109 @@ export async function getExpenseCashRequestsForAttempts(
     updated_at: string | null;
     created_at: string | null;
   }>;
+}
+
+export async function getExpenseCashReturnsForWindow(
+  supabase: SupabaseClient,
+  input: { fromIso: string; toIso: string }
+): Promise<
+  Array<{
+    id: string;
+    short_code: number | null;
+    amount: number | string | null;
+    status: string | null;
+    source_request_id: string | null;
+    request_short_code: number | null;
+    request_reason: string | null;
+    tiger_payment_id: number | null;
+    tiger_payment_no: string | null;
+    returned_at: string | null;
+    created_at: string | null;
+    returner_name: string | null;
+  }>
+> {
+  const columns =
+    "id,short_code,amount,status,source_request_id,tiger_payment_id,tiger_payment_no,returned_at,created_at,returner_name";
+  const [returned, created] = await Promise.all([
+    supabase
+      .from("expense_cash_return")
+      .select(columns)
+      .eq("status", "returned")
+      .not("returned_at", "is", null)
+      .gte("returned_at", input.fromIso)
+      .lt("returned_at", input.toIso)
+      .limit(500),
+    supabase
+      .from("expense_cash_return")
+      .select(columns)
+      .eq("status", "returned")
+      .gte("created_at", input.fromIso)
+      .lt("created_at", input.toIso)
+      .limit(500),
+  ]);
+  if (returned.error) throw new Error(returned.error.message);
+  if (created.error) throw new Error(created.error.message);
+
+  type ReturnRow = {
+    id: string;
+    short_code: number | null;
+    amount: number | string | null;
+    status: string | null;
+    source_request_id: string | null;
+    tiger_payment_id: number | null;
+    tiger_payment_no: string | null;
+    returned_at: string | null;
+    created_at: string | null;
+    returner_name: string | null;
+  };
+  const byId = new Map<string, ReturnRow>();
+  for (const row of [...(returned.data ?? []), ...(created.data ?? [])]) {
+    const typed = row as ReturnRow;
+    if (typed.id) byId.set(typed.id, typed);
+  }
+  const rows = [...byId.values()];
+  const requestIds = [
+    ...new Set(
+      rows
+        .map((row) => (row.source_request_id ?? "").trim())
+        .filter(Boolean)
+    ),
+  ];
+  const requestById = new Map<
+    string,
+    { short_code: number | null; reason: string | null }
+  >();
+  if (requestIds.length > 0) {
+    const { data: requests, error: requestError } = await supabase
+      .from("expense_cash_request")
+      .select("id,short_code,reason")
+      .in("id", requestIds)
+      .limit(500);
+    if (requestError) throw new Error(requestError.message);
+    for (const request of requests ?? []) {
+      const typed = request as {
+        id: string;
+        short_code: number | null;
+        reason: string | null;
+      };
+      if (!typed.id) continue;
+      requestById.set(typed.id, {
+        short_code: typed.short_code ?? null,
+        reason: typed.reason ?? null,
+      });
+    }
+  }
+
+  return rows.map((row) => {
+    const request = row.source_request_id
+      ? requestById.get(row.source_request_id)
+      : undefined;
+    return {
+      ...row,
+      request_short_code: request?.short_code ?? null,
+      request_reason: request?.reason ?? null,
+    };
+  });
 }
 
 export async function getLatestCashSnapshot(

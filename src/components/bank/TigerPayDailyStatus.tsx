@@ -439,6 +439,67 @@ export default function TigerPayDailyStatus({
             </section>
           ) : null}
 
+          {(today.expenseCashReturns ?? []).length > 0 ? (
+            <section className="rounded-md border overflow-x-auto">
+              <div className="border-b px-3 py-2">
+                <div className="text-sm font-semibold">คืนเงินเข้าตู้</div>
+                <p className="text-xs text-muted-foreground">
+                  เงินเหลือจากคำขอเบิกที่นำกลับเข้าเครื่อง · รวม{" "}
+                  {formatBahtBi(today.expenseCashReturnIn, true)} (
+                  {formatCount(today.expenseCashReturnCount)} รายการ) — นับในเงินสดเครื่อง
+                  แต่หักออกเมื่อเทียบ PARTS9
+                </p>
+              </div>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="px-3 py-2">เวลา</th>
+                    <th className="px-3 py-2">EXR</th>
+                    <th className="px-3 py-2">คำขอเบิก</th>
+                    <th className="px-3 py-2">เหตุผล</th>
+                    <th className="px-3 py-2 text-right">ยอด</th>
+                    <th className="px-3 py-2">Payment</th>
+                    <th className="px-3 py-2">ผู้คืน</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {today.expenseCashReturns.map((row) => (
+                    <tr key={row.id} className="border-t">
+                      <td className="px-3 py-1.5 whitespace-nowrap">
+                        {formatBangkokDateTime(row.at)}
+                      </td>
+                      <td className="px-3 py-1.5">
+                        {row.returnShortCode != null
+                          ? `EXR${row.returnShortCode}`
+                          : "—"}
+                      </td>
+                      <td className="px-3 py-1.5">
+                        {row.requestShortCode != null
+                          ? `#${row.requestShortCode}`
+                          : "—"}
+                      </td>
+                      <td
+                        className="px-3 py-1.5 max-w-[14rem] truncate"
+                        title={row.reason}
+                      >
+                        {row.reason}
+                      </td>
+                      <td className="px-3 py-1.5 text-right">
+                        {formatBaht(row.amount)}
+                      </td>
+                      <td className="px-3 py-1.5">
+                        {row.tigerPaymentNo ?? "—"}
+                      </td>
+                      <td className="px-3 py-1.5">
+                        {row.returnerName ?? "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ) : null}
+
           {(today.expenseCash ?? []).length > 0 ? (
             <section className="rounded-md border overflow-x-auto">
               <div className="border-b px-3 py-2">
@@ -589,6 +650,17 @@ export default function TigerPayDailyStatus({
                       <td className="px-3 py-1.5">{bill.paymentNo}</td>
                       <td className="px-3 py-1.5">
                         {formatPaymentType(bill.paymentType)}
+                        {bill.expenseCashReturn ? (
+                          <Badge
+                            variant="outline"
+                            className="ml-1 border-rose-200 bg-rose-50 text-rose-900"
+                          >
+                            คืนเข้าตู้
+                            {bill.expenseCashReturn.requestShortCode != null
+                              ? ` #${bill.expenseCashReturn.requestShortCode}`
+                              : ""}
+                          </Badge>
+                        ) : null}
                         {bill.externalTransfer?.flagged ? (
                           <Badge
                             variant="outline"

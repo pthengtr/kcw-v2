@@ -177,9 +177,11 @@ describe("Tiger Pay report page layout", () => {
       "เงินถอนออก",
       "จ่ายคืนลูกค้า (CN)",
       "เบิกเงิน (แชทบอท)",
+      "คืนเงินเข้าตู้",
       "เงินสดรับสุทธิวันนี้",
       "ยอดรับชำระสุทธิ",
       "หลังหักเบิกเงิน",
+      "ยอดสุทธิสำหรับเทียบ PARTS9",
     ]);
   });
 
@@ -191,5 +193,18 @@ describe("Tiger Pay report page layout", () => {
     expect(report).toContain("เทียบ POS");
     const daily = read("src/components/bank/TigerPayDailyStatus.tsx");
     expect(daily).toContain("expenseCash");
+  });
+
+  it("shows PARTS9 reconciliation from transfers, withdrawals and returns", () => {
+    const report = read("src/components/bank/TigerPayDailyReport.tsx");
+    expect(report).toContain("กระทบยอด PARTS9");
+    expect(report).toContain("ยอดสุทธิสำหรับเทียบ PARTS9");
+    expect(report).toContain("ยอดปรับปรุงสุทธิ");
+    expect(report).toContain("ส่วนต่างจากยอดในเครื่องหลังหักเบิก");
+    expect(report).toContain("parts9ComparableNet");
+    expect(report).toContain("expenseCashReturnIn");
+    const daily = read("src/components/bank/TigerPayDailyStatus.tsx");
+    expect(daily).toContain("คืนเงินเข้าตู้");
+    expect(daily).toContain("expenseCashReturns");
   });
 });

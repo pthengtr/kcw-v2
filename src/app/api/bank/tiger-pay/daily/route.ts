@@ -12,6 +12,7 @@ import {
 import {
   getDailyClose,
   getExpenseCashRequestsForAttempts,
+  getExpenseCashReturnsForWindow,
   getLatestCashSnapshot,
   getTigerPayAttemptsForWindow,
   getTigerPayCloudQrForWindow,
@@ -61,6 +62,7 @@ export async function GET(req: Request) {
       vouchers,
       cloudQrRows,
       externalTransferRows,
+      expenseCashReturns,
       hopper,
       dailyClose,
     ] = await Promise.all([
@@ -94,6 +96,13 @@ export async function GET(req: Request) {
           console.error("tiger-pay daily external transfers", error);
           return [];
         }),
+        getExpenseCashReturnsForWindow(supabase, {
+          fromIso: from,
+          toIso: to,
+        }).catch((error) => {
+          console.error("tiger-pay daily expense cash returns", error);
+          return [];
+        }),
         getLatestCashSnapshot(supabase, shop).catch((error) => {
           console.error("tiger-pay daily hopper", error);
           return null;
@@ -125,6 +134,7 @@ export async function GET(req: Request) {
       cloudQrRows,
       externalTransferRows,
       expenseCashRequests,
+      expenseCashReturns,
     });
     const previous = rollupTigerPayDay({
       date: prevDate,
@@ -135,6 +145,7 @@ export async function GET(req: Request) {
       cloudQrRows,
       externalTransferRows,
       expenseCashRequests,
+      expenseCashReturns,
     });
 
     return NextResponse.json({
