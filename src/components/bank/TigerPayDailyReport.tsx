@@ -88,6 +88,10 @@ const TONE: Record<
   },
 };
 
+/** Shared responsive grid so every summary card keeps equal width per breakpoint. */
+const SUMMARY_GRID =
+  "grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5";
+
 function FormulaCard({
   tone,
   icon,
@@ -105,12 +109,12 @@ function FormulaCard({
 }) {
   const colors = TONE[tone];
   return (
-            <div
-              className={cn(
-                "flex min-w-0 flex-1 items-start gap-3 rounded-2xl border px-4 py-3.5 shadow-sm h-full",
-                colors.card
-              )}
-            >
+    <div
+      className={cn(
+        "flex h-full min-h-[7.75rem] min-w-0 items-start gap-3 rounded-2xl border px-4 py-3.5 shadow-sm",
+        colors.card
+      )}
+    >
       <div
         className={cn(
           "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
@@ -120,34 +124,23 @@ function FormulaCard({
       >
         {icon}
       </div>
-      <div className="min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col">
         <div className="text-xs font-medium text-slate-500">{title}</div>
         <div
           className={cn(
-            "mt-0.5 text-xl font-semibold tracking-tight sm:text-2xl",
+            "mt-0.5 text-xl font-semibold tracking-tight tabular-nums",
             colors.amount
           )}
         >
           {formatReportBaht(amount)}
         </div>
-        {count != null ? (
-          <div className="mt-0.5 text-xs text-slate-500">
-            {formatCount(count)} บิล
-          </div>
-        ) : null}
-        <p className="mt-1 text-[11px] leading-snug text-slate-400">{hint}</p>
+        <div className="mt-0.5 min-h-[1rem] text-xs text-slate-500">
+          {count != null ? `${formatCount(count)} บิล` : "\u00a0"}
+        </div>
+        <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-slate-400">
+          {hint}
+        </p>
       </div>
-    </div>
-  );
-}
-
-function Operator({ children }: { children: string }) {
-  return (
-    <div
-      className="hidden shrink-0 items-center justify-center self-center text-2xl font-light text-slate-300 xl:flex xl:px-1"
-      aria-hidden
-    >
-      {children}
     </div>
   );
 }
@@ -224,7 +217,7 @@ export default function TigerPayDailyReport({
         <h3 className="text-sm font-semibold text-slate-800">
           สรุปยอดรับชำระวันนี้
         </h3>
-        <div className="flex flex-col gap-2 xl:flex-row xl:items-stretch">
+        <div className={SUMMARY_GRID}>
           <FormulaCard
             tone="cash"
             icon={<Coins className="h-5 w-5" />}
@@ -233,7 +226,6 @@ export default function TigerPayDailyReport({
             count={today.cashSuccessCount}
             hint="รับเงินสดจากลูกค้า"
           />
-          <Operator>+</Operator>
           <FormulaCard
             tone="qr"
             icon={<QrCode className="h-5 w-5" />}
@@ -242,7 +234,6 @@ export default function TigerPayDailyReport({
             count={today.qrSuccessCount}
             hint="รับชำระออนไลน์ (ไม่ผ่านเครื่อง)"
           />
-          <Operator>−</Operator>
           <FormulaCard
             tone="out"
             icon={<Wallet className="h-5 w-5" />}
@@ -251,7 +242,6 @@ export default function TigerPayDailyReport({
             count={today.changeBillCount}
             hint="ถอนเงินไปลูกค้า"
           />
-          <Operator>−</Operator>
           <FormulaCard
             tone="cn"
             icon={<Wallet className="h-5 w-5" />}
@@ -260,7 +250,6 @@ export default function TigerPayDailyReport({
             count={today.voucherUsedCount}
             hint="คืนเงินสดให้ลูกค้า"
           />
-          <Operator>=</Operator>
           <FormulaCard
             tone="net"
             icon={<Coins className="h-5 w-5" />}
@@ -269,7 +258,7 @@ export default function TigerPayDailyReport({
             hint="เทียบ POS — ไม่หักเบิกเงินแชทบอท"
           />
         </div>
-        <div className="flex flex-col gap-2 xl:flex-row xl:items-stretch">
+        <div className={SUMMARY_GRID}>
           <FormulaCard
             tone="transfer"
             icon={<ArrowRightLeft className="h-5 w-5" />}
@@ -282,8 +271,6 @@ export default function TigerPayDailyReport({
                 : "แนบสลิปที่ Companion — ไม่รวมในยอดสุทธิของเครื่อง"
             }
           />
-        </div>
-        <div className="flex flex-col gap-2 xl:flex-row xl:items-stretch">
           <FormulaCard
             tone="out"
             icon={<Wallet className="h-5 w-5" />}
@@ -291,32 +278,6 @@ export default function TigerPayDailyReport({
             amount={today.expenseCashReturnIn}
             count={today.expenseCashReturnCount}
             hint="เงินเหลือจากคำขอเบิกที่นำกลับเข้าเครื่อง — นับในเงินสดเครื่อง แต่ไม่ใช่ยอดขาย"
-          />
-          <Operator>=</Operator>
-          <FormulaCard
-            tone="net"
-            icon={<Coins className="h-5 w-5" />}
-            title="ยอดเทียบ PARTS9"
-            amount={today.parts9ComparableNet}
-            hint="ยอดรับชำระสุทธิ + โอนนอกระบบ − คืนเงินเข้าตู้"
-          />
-        </div>
-        <div className="flex flex-col gap-2 xl:flex-row xl:items-stretch">
-          <FormulaCard
-            tone="expense"
-            icon={<Wallet className="h-5 w-5" />}
-            title="เบิกเงิน (แชทบอท)"
-            amount={today.expenseCashOutAmount}
-            count={today.expenseCashOutCount}
-            hint="เงินออกจากเครื่อง — ไม่ใช่รายการ POS"
-          />
-          <Operator>=</Operator>
-          <FormulaCard
-            tone="net"
-            icon={<Coins className="h-5 w-5" />}
-            title="หลังหักเบิกเงิน"
-            amount={today.settledNetAfterExpense}
-            hint="ยอดในเครื่องจริงหลังเบิกเงินแชทบอท"
           />
         </div>
       </section>
