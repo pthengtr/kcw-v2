@@ -447,7 +447,7 @@ export default function TigerPayDailyStatus({
                   เงินเหลือจากคำขอเบิกที่นำกลับเข้าเครื่อง · รวม{" "}
                   {formatBahtBi(today.expenseCashReturnIn, true)} (
                   {formatCount(today.expenseCashReturnCount)} รายการ) — นับในเงินสดเครื่อง
-                  แต่หักออกเมื่อเทียบ PARTS9
+                  แต่หักออกจากยอดเทียบ PARTS9
                 </p>
               </div>
               <table className="w-full text-sm">
