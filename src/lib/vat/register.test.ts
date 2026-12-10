@@ -88,16 +88,47 @@ describe("purchaseVatSheetFromBookno", () => {
 });
 
 describe("purchase tax invoice display", () => {
-  it("prefers PIMAS.NOTENO and labels a missing invoice", () => {
-    expect(purchaseTaxInvoiceDisplay("7STATE11/69")).toBe("7STATE11/69");
-    expect(purchaseTaxInvoiceDisplay("  ")).toBe(VAT_MISSING_TAX_INVOICE_NO);
+  it("prefers PIMAS.NOTENO, else BILLNO, else the missing label", () => {
+    expect(purchaseTaxInvoiceDisplay("7STATE11/69", "B2611-0865")).toBe("7STATE11/69");
+    expect(purchaseTaxInvoiceDisplay(null, "IV6911/271")).toBe("IV6911/271");
+    expect(purchaseTaxInvoiceDisplay("  ", "IV6911/271")).toBe("IV6911/271");
+    expect(purchaseTaxInvoiceDisplay(null, "  ")).toBe(VAT_MISSING_TAX_INVOICE_NO);
     expect(purchaseTaxInvoiceDisplay(null)).toBe(VAT_MISSING_TAX_INVOICE_NO);
   });
 
-  it("keeps BN as a secondary ref on purchase inventory books only", () => {
-    expect(purchaseShowsBnRef({ side: "purchase", source: "parts9" })).toBe(true);
-    expect(purchaseShowsBnRef({ side: "purchase", source: "expense" })).toBe(false);
-    expect(purchaseShowsBnRef({ side: "sales", source: "parts9" })).toBe(false);
+  it("shows BN only when purchase display differs from BILLNO", () => {
+    expect(
+      purchaseShowsBnRef({
+        side: "purchase",
+        source: "parts9",
+        bill_no: "B2611-0865",
+        display_bill_no: "7STATE11/69",
+      })
+    ).toBe(true);
+    expect(
+      purchaseShowsBnRef({
+        side: "purchase",
+        source: "parts9",
+        bill_no: "IV6911/271",
+        display_bill_no: "IV6911/271",
+      })
+    ).toBe(false);
+    expect(
+      purchaseShowsBnRef({
+        side: "purchase",
+        source: "expense",
+        bill_no: "EXP-1",
+        display_bill_no: "EXP-1",
+      })
+    ).toBe(false);
+    expect(
+      purchaseShowsBnRef({
+        side: "sales",
+        source: "parts9",
+        bill_no: "TD1",
+        display_bill_no: "TD1",
+      })
+    ).toBe(false);
   });
 });
 
