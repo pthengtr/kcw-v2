@@ -260,7 +260,7 @@ describe("vat workbook files", () => {
     expect(purchase.sheets[0].rows.map((row) => row[2])).toEqual(["INV-SHOP-001", "รวม"]);
   });
 
-  it("writes the missing tax-invoice label when purchase NOTENO is blank", () => {
+  it("writes the missing tax-invoice label when purchase display is blank", () => {
     const [purchase] = vatRegisterWorkbookFiles(
       [
         line({

@@ -152,13 +152,17 @@ function nextMonthStart(monthStart: string): string {
 type PurchaseBillMeta = {
   code: string | null;
   name: string | null;
-  /** PIMAS.NOTENO — creditor tax invoice / เลขที่บิลเจ้าหนี้. */
+  /**
+   * PIMAS.NOTENO — pay-notes stamp on modern rows; may still hold a leftover
+   * supplier invoice on legacy PARTS9 BN###### bills.
+   */
   noteNo: string | null;
 };
 
 /**
- * Fill purchase creditor identity and เลขที่ (NOTENO when set, else BILLNO).
- * bill_no (BN / BILLNO) is unchanged so line_key, files, and amounts stay put.
+ * Fill purchase creditor identity and เลขที่ (BILLNO first; NOTENO only for
+ * legacy BN###### when it is not a pay-note). bill_no is unchanged so
+ * line_key, files, and amounts stay put.
  */
 async function attachPurchaseCreditors(
   supabase: SupabaseClient,
@@ -245,8 +249,8 @@ async function attachPurchaseCreditors(
       ...row,
       party_code: party?.code ?? row.party_code,
       party_name: row.party_name || party?.name || null,
-      // NOTENO when present; else BILLNO (already on bill_no). Never blank a
-      // real creditor invoice just because PIMAS left NOTENO empty.
+      // BILLNO is the truncated supplier invoice after the KBN split. Pay-note
+      // NOTENO must not replace it in เลขที่.
       display_bill_no: purchaseTaxInvoiceDisplay(party?.noteNo, row.bill_no),
     };
   });

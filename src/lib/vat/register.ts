@@ -165,11 +165,13 @@ export type VatRegisterRow = {
   bill_date: string;
   /** Calendar month of the tax book (derived from bill_date). */
   bill_month?: string | null;
-  /** Source document key (purchase: PIMAS BILLNO / BN). Identity for line_key and files. */
+  /** Source document key (purchase: PIMAS BILLNO). Identity for line_key and files. */
   bill_no: string;
   /**
    * Value shown in the เลขที่ column.
-   * Purchase inventory: PIMAS NOTENO when filled, else BILLNO; bill_no stays the source key.
+   * Purchase inventory: truncated supplier invoice (PIMAS BILLNO). Pay-note NOTENO
+   * must not win here; legacy PARTS9 BN###### may still fall back to a leftover
+   * invoice in NOTENO when it is not a pay-note stamp.
    */
   display_bill_no: string;
   party_name: string | null;
@@ -263,26 +265,47 @@ export function vatLineKey(parts: {
 /** Purchase tax-invoice column when neither NOTENO nor BILLNO is available. */
 export const VAT_MISSING_TAX_INVOICE_NO = "ไม่มีเลขที่ใบกำกับ";
 
+/** Legacy HQ-receive PARTS9 key: BN + Buddhist YYMM + 5-digit seq (not pay-note BN-…). */
+export function isLegacyParts9Bn(billNo: string | null | undefined): boolean {
+  const s = (billNo ?? "").trim().toUpperCase();
+  return s.length === 11 && s.startsWith("BN") && /^\d{9}$/.test(s.slice(2));
+}
+
+/** Pay-notes / ใบวางบิล stamps in PIMAS.NOTENO (not a supplier tax invoice). */
+export function looksLikePayNoteNoteno(noteNo: string | null | undefined): boolean {
+  const n = (noteNo ?? "").trim().toUpperCase();
+  return n.startsWith("BN-") || n.startsWith("BIL-");
+}
+
 /**
  * Creditor tax invoice for the purchase เลขที่ column.
- * Prefer PIMAS.NOTENO when filled; otherwise PIMAS.BILLNO (most creditors store
- * the tax-invoice number there and leave NOTENO blank). bill_no stays the
- * source key for identity, attachments, and search.
+ *
+ * Modern HQ-receive: PIMAS.BILLNO is the truncated supplier invoice; NOTENO is
+ * pay-notes-owned and must not become เลขที่ (that produced
+ * `BIL-H-…` main + `BN D-H-…` sub after #380/#381).
+ *
+ * Legacy PARTS9 BN######: BILLNO is the KCW id; use leftover NOTENO only when it
+ * is not a pay-note stamp. bill_no stays the source key for identity/files.
  */
 export function purchaseTaxInvoiceDisplay(
   noteNo: string | null | undefined,
   billNo?: string | null
 ): string {
-  const note = (noteNo ?? "").trim();
-  if (note) return note;
   const bill = (billNo ?? "").trim();
+  const note = (noteNo ?? "").trim();
+  if (isLegacyParts9Bn(bill)) {
+    if (note && !looksLikePayNoteNoteno(note)) return note;
+    if (bill) return bill;
+    return VAT_MISSING_TAX_INVOICE_NO;
+  }
   if (bill) return bill;
+  if (note && !looksLikePayNoteNoteno(note)) return note;
   return VAT_MISSING_TAX_INVOICE_NO;
 }
 
 /**
- * Show BILLNO under the tax-invoice column only when NOTENO (or another
- * display value) differs — avoids duplicating the same number as "BN …".
+ * Show a BN subtitle only for legacy PARTS9 BN###### rows whose เลขที่ is the
+ * supplier invoice (not the BN itself). Modern BILLNO is already the invoice.
  */
 export function purchaseShowsBnRef(
   row: Pick<VatRegisterRow, "side" | "source" | "bill_no" | "display_bill_no">
@@ -290,6 +313,7 @@ export function purchaseShowsBnRef(
   if (row.side !== "purchase" || row.source === "expense") return false;
   const bill = row.bill_no.trim();
   const display = row.display_bill_no.trim();
+  if (!isLegacyParts9Bn(bill)) return false;
   return bill !== "" && display !== "" && display !== bill;
 }
 

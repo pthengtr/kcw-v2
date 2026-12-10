@@ -720,7 +720,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="เลข BN เลขที่ใบกำกับ ชื่อคู่ค้า หรือเลขผู้เสียภาษี"
+          placeholder="เลขที่บิล ชื่อคู่ค้า หรือเลขผู้เสียภาษี"
         />
       </label>
 
