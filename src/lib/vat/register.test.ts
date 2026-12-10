@@ -13,8 +13,11 @@ import {
   monthEndIso,
   pickVatEvidenceHealSource,
   pruneVatSheetSelection,
+  purchaseShowsBnRef,
+  purchaseTaxInvoiceDisplay,
   purchaseVatSheetFromBookno,
   summarizeVatRegister,
+  VAT_MISSING_TAX_INVOICE_NO,
   summarizeVatRegisterMoney,
   toggleVatSheetSelection,
   vatBillDrill,
@@ -81,6 +84,20 @@ describe("purchaseVatSheetFromBookno", () => {
     expect(purchaseVatSheetFromBookno("6")).toBe("เพิ่มหนี้ซื้อ");
     expect(purchaseVatSheetFromBookno("")).toBe("Unknown");
     expect(purchaseVatSheetFromBookno("9")).toBeNull();
+  });
+});
+
+describe("purchase tax invoice display", () => {
+  it("prefers PIMAS.NOTENO and labels a missing invoice", () => {
+    expect(purchaseTaxInvoiceDisplay("7STATE11/69")).toBe("7STATE11/69");
+    expect(purchaseTaxInvoiceDisplay("  ")).toBe(VAT_MISSING_TAX_INVOICE_NO);
+    expect(purchaseTaxInvoiceDisplay(null)).toBe(VAT_MISSING_TAX_INVOICE_NO);
+  });
+
+  it("keeps BN as a secondary ref on purchase inventory books only", () => {
+    expect(purchaseShowsBnRef({ side: "purchase", source: "parts9" })).toBe(true);
+    expect(purchaseShowsBnRef({ side: "purchase", source: "expense" })).toBe(false);
+    expect(purchaseShowsBnRef({ side: "sales", source: "parts9" })).toBe(false);
   });
 });
 
@@ -794,6 +811,18 @@ describe("vat register search and accounting use", () => {
     expect(vatRegisterMatchesQuery(line, "010555")).toBe(true);
     expect(vatRegisterMatchesQuery(line, "ไม่มี")).toBe(false);
     expect(vatRegisterMatchesQuery(line, "   ")).toBe(true);
+  });
+
+  it("matches purchase BN and creditor tax invoice separately", () => {
+    const purchase = {
+      ...line,
+      bill_no: "B2611-0865",
+      display_bill_no: "7STATE11/69",
+      sheet: "เครดิต",
+    };
+    expect(vatRegisterMatchesQuery(purchase, "B2611-0865")).toBe(true);
+    expect(vatRegisterMatchesQuery(purchase, "7STATE11")).toBe(true);
+    expect(vatRegisterMatchesQuery(purchase, "ไม่มีเลข")).toBe(false);
   });
 
   it("sums only lines accounting still uses", () => {

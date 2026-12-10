@@ -1,4 +1,8 @@
-import type { VatRegisterRow, VatRegisterSide } from "@/lib/vat/register";
+import {
+  VAT_MISSING_TAX_INVOICE_NO,
+  type VatRegisterRow,
+  type VatRegisterSide,
+} from "@/lib/vat/register";
 
 /**
  * Sheet layout of the monthly VAT books written by kcw-analytic notebooks
@@ -118,7 +122,10 @@ export type VatExportScope = {
 
 type BookLine = {
   dateIso: string;
+  /** Source bill_no — sort key and sales compact range. */
   rawBill: string;
+  /** Value written in the เลขที่ column (sales: shortened; purchase: NOTENO). */
+  bill: string;
   party: string;
   taxId: string;
   before: number;
@@ -229,15 +236,25 @@ function includeInExcelBook(row: VatRegisterRow): boolean {
   return Boolean(row.full_invoice_docno?.trim());
 }
 
-function bookLines(rows: VatRegisterRow[], branch: string, sheet: string): BookLine[] {
+function bookLines(
+  rows: VatRegisterRow[],
+  branch: string,
+  sheet: string,
+  billMode: "sales" | "purchase" = "sales"
+): BookLine[] {
   return rows
     .filter((row) => row.branch === branch && row.sheet === sheet && includeInExcelBook(row))
     .map((row) => {
       const toRef = row.full_invoice_docno?.trim() ?? "";
       const replacedByTo = row.accounting_unused && toRef !== "";
+      const display =
+        billMode === "purchase"
+          ? row.display_bill_no.trim() || VAT_MISSING_TAX_INVOICE_NO
+          : excelBillNo(row.bill_no, sheet);
       return {
         dateIso: row.bill_date.slice(0, 10),
         rawBill: row.bill_no,
+        bill: display,
         party: vatBuyerName(sheet, row.party_name),
         taxId: (row.tax_id ?? "").trim(),
         before: replacedByTo ? 0 : row.before_vat,
@@ -250,10 +267,10 @@ function bookLines(rows: VatRegisterRow[], branch: string, sheet: string): BookL
     .sort((a, b) => cmp(a.dateIso, b.dateIso) || cmp(a.rawBill, b.rawBill));
 }
 
-function toDisplay(lines: BookLine[], sheet: string): DisplayLine[] {
+function toDisplay(lines: BookLine[]): DisplayLine[] {
   return lines.map((line) => ({
     dateIso: line.dateIso,
-    bill: excelBillNo(line.rawBill, sheet),
+    bill: line.bill,
     party: line.party,
     taxId: line.taxId,
     before: line.before,
@@ -423,9 +440,9 @@ function salesWorkbook(
   let cntarDaily: DisplayLine[] = [];
 
   for (const spec of specs) {
-    const lines = bookLines(rows, branch, spec.sheet);
+    const lines = bookLines(rows, branch, spec.sheet, "sales");
     if (lines.length === 0) continue;
-    const displayed = toDisplay(lines, spec.sheet);
+    const displayed = toDisplay(lines);
     detailSheets.push(sheetFromLines(spec.sheet, spec.title, SALES_COLUMNS, displayed));
     if (spec.sheet === tarSheet || spec.sheet === cntarSheet) {
       const daily = groupVatByDate(lines);
@@ -487,7 +504,7 @@ function purchaseWorkbook(
   if (specs.length === 0) return null;
   const combined: DisplayLine[] = [];
   const sheets = specs.map((spec) => {
-    const displayed = toDisplay(bookLines(rows, branch, spec.sheet), spec.sheet);
+    const displayed = toDisplay(bookLines(rows, branch, spec.sheet, "purchase"));
     if (displayed.length > 0) combined.push(...displayed);
     return sheetFromLines(spec.sheet, spec.title, PURCHASE_COLUMNS, displayed);
   });
