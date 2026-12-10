@@ -157,7 +157,7 @@ type PurchaseBillMeta = {
 };
 
 /**
- * Fill purchase creditor identity and show PIMAS.NOTENO in เลขที่.
+ * Fill purchase creditor identity and เลขที่ (NOTENO when set, else BILLNO).
  * bill_no (BN / BILLNO) is unchanged so line_key, files, and amounts stay put.
  */
 async function attachPurchaseCreditors(
@@ -245,7 +245,9 @@ async function attachPurchaseCreditors(
       ...row,
       party_code: party?.code ?? row.party_code,
       party_name: row.party_name || party?.name || null,
-      display_bill_no: purchaseTaxInvoiceDisplay(party?.noteNo),
+      // NOTENO when present; else BILLNO (already on bill_no). Never blank a
+      // real creditor invoice just because PIMAS left NOTENO empty.
+      display_bill_no: purchaseTaxInvoiceDisplay(party?.noteNo, row.bill_no),
     };
   });
 }

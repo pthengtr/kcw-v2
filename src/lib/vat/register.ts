@@ -169,7 +169,7 @@ export type VatRegisterRow = {
   bill_no: string;
   /**
    * Value shown in the เลขที่ column.
-   * Purchase inventory books use PIMAS NOTENO (creditor tax invoice); BN stays on bill_no.
+   * Purchase inventory: PIMAS NOTENO when filled, else BILLNO; bill_no stays the source key.
    */
   display_bill_no: string;
   party_name: string | null;
@@ -260,21 +260,37 @@ export function vatLineKey(parts: {
   return createHash("md5").update(raw, "utf8").digest("hex");
 }
 
-/** Purchase tax-invoice column when PIMAS.NOTENO is blank. */
+/** Purchase tax-invoice column when neither NOTENO nor BILLNO is available. */
 export const VAT_MISSING_TAX_INVOICE_NO = "ไม่มีเลขที่ใบกำกับ";
 
 /**
- * Creditor tax invoice for the purchase เลขที่ column (PIMAS.NOTENO).
- * BN / BILLNO stays on bill_no for identity, attachments, and search.
+ * Creditor tax invoice for the purchase เลขที่ column.
+ * Prefer PIMAS.NOTENO when filled; otherwise PIMAS.BILLNO (most creditors store
+ * the tax-invoice number there and leave NOTENO blank). bill_no stays the
+ * source key for identity, attachments, and search.
  */
-export function purchaseTaxInvoiceDisplay(noteNo: string | null | undefined): string {
-  const text = (noteNo ?? "").trim();
-  return text || VAT_MISSING_TAX_INVOICE_NO;
+export function purchaseTaxInvoiceDisplay(
+  noteNo: string | null | undefined,
+  billNo?: string | null
+): string {
+  const note = (noteNo ?? "").trim();
+  if (note) return note;
+  const bill = (billNo ?? "").trim();
+  if (bill) return bill;
+  return VAT_MISSING_TAX_INVOICE_NO;
 }
 
-/** Purchase inventory books (not expenses) keep BN as a secondary reference. */
-export function purchaseShowsBnRef(row: Pick<VatRegisterRow, "side" | "source">): boolean {
-  return row.side === "purchase" && row.source !== "expense";
+/**
+ * Show BILLNO under the tax-invoice column only when NOTENO (or another
+ * display value) differs — avoids duplicating the same number as "BN …".
+ */
+export function purchaseShowsBnRef(
+  row: Pick<VatRegisterRow, "side" | "source" | "bill_no" | "display_bill_no">
+): boolean {
+  if (row.side !== "purchase" || row.source === "expense") return false;
+  const bill = row.bill_no.trim();
+  const display = row.display_bill_no.trim();
+  return bill !== "" && display !== "" && display !== bill;
 }
 
 /**
