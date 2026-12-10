@@ -11,7 +11,9 @@ import {
   fullInvoiceLineKey,
   isIssuedToBill,
   monthEndIso,
+  pickVatEvidenceHealSource,
   pruneVatSheetSelection,
+  purchaseVatSheetFromBookno,
   summarizeVatRegister,
   summarizeVatRegisterMoney,
   toggleVatSheetSelection,
@@ -52,6 +54,62 @@ describe("vat line key", () => {
         billDate: "2026-02-01",
       })
     ).toBe("59a01df93a42627402c8d96de0efa547");
+  });
+
+  it("changes when sheet, bill no, or bill date changes", () => {
+    const base = {
+      branch: "HQ",
+      side: "purchase" as const,
+      sheet: "สด",
+      billNo: "B2611-0865",
+      billDate: "2026-11-25",
+    };
+    const cash = vatLineKey(base);
+    expect(vatLineKey({ ...base, sheet: "เครดิต" })).not.toBe(cash);
+    expect(vatLineKey({ ...base, billDate: "2026-11-26" })).not.toBe(cash);
+    expect(vatLineKey({ ...base, billNo: "B2611-0866" })).not.toBe(cash);
+  });
+});
+
+describe("purchaseVatSheetFromBookno", () => {
+  it("maps BOOKNO to purchase VAT sheets", () => {
+    expect(purchaseVatSheetFromBookno("1")).toBe("เครดิต");
+    expect(purchaseVatSheetFromBookno("1_0")).toBe("เครดิต");
+    expect(purchaseVatSheetFromBookno("2")).toBe("สด");
+    expect(purchaseVatSheetFromBookno("2.0")).toBe("สด");
+    expect(purchaseVatSheetFromBookno("5")).toBe("ลดหนี้ซื้อ");
+    expect(purchaseVatSheetFromBookno("6")).toBe("เพิ่มหนี้ซื้อ");
+    expect(purchaseVatSheetFromBookno("")).toBe("Unknown");
+    expect(purchaseVatSheetFromBookno("9")).toBeNull();
+  });
+});
+
+describe("pickVatEvidenceHealSource", () => {
+  it("returns the single orphan key only when the target is empty", () => {
+    expect(
+      pickVatEvidenceHealSource({
+        targetHasFiles: false,
+        orphanKeys: ["abc"],
+      })
+    ).toBe("abc");
+    expect(
+      pickVatEvidenceHealSource({
+        targetHasFiles: true,
+        orphanKeys: ["abc"],
+      })
+    ).toBeNull();
+    expect(
+      pickVatEvidenceHealSource({
+        targetHasFiles: false,
+        orphanKeys: ["a", "b"],
+      })
+    ).toBeNull();
+    expect(
+      pickVatEvidenceHealSource({
+        targetHasFiles: false,
+        orphanKeys: [],
+      })
+    ).toBeNull();
   });
 });
 
