@@ -133,6 +133,7 @@ describe("vat workbook files", () => {
       sheet: "เครดิต",
       side: "purchase",
       bill_no: "B2610-001",
+      display_bill_no: "INV-SHOP-001",
       party_name: "ร้านอะไหล่",
       tax_id: "0999999999999",
     }),
@@ -231,7 +232,7 @@ describe("vat workbook files", () => {
     ]);
     expect(purchase.sheets.find((sheet) => sheet.name === "สด")?.rows).toEqual([]);
     const credit = purchase.sheets.find((sheet) => sheet.name === "เครดิต");
-    expect(credit?.rows[0][2]).toBe("B2610-001");
+    expect(credit?.rows[0][2]).toBe("INV-SHOP-001");
     expect(credit?.rows[0][3]).toBe("ร้านอะไหล่");
     expect(credit?.columns[3]).toBe("ชื่อผู้ขายสินค้า");
 
@@ -256,7 +257,23 @@ describe("vat workbook files", () => {
       sheets: ["เครดิต"],
     });
     expect(purchase.sheets.map((sheet) => sheet.name)).toEqual(["เครดิต", "รวม"]);
-    expect(purchase.sheets[0].rows.map((row) => row[2])).toEqual(["B2610-001", "รวม"]);
+    expect(purchase.sheets[0].rows.map((row) => row[2])).toEqual(["INV-SHOP-001", "รวม"]);
+  });
+
+  it("writes the missing tax-invoice label when purchase NOTENO is blank", () => {
+    const [purchase] = vatRegisterWorkbookFiles(
+      [
+        line({
+          sheet: "เครดิต",
+          side: "purchase",
+          bill_no: "B2610-099",
+          display_bill_no: "ไม่มีเลขที่ใบกำกับ",
+          party_name: "ร้าน",
+        }),
+      ],
+      { month: "2026-10", branch: "HQ", side: "purchase", sheets: ["เครดิต"] }
+    );
+    expect(purchase.sheets[0].rows[0][2]).toBe("ไม่มีเลขที่ใบกำกับ");
   });
 });
 
@@ -264,7 +281,13 @@ describe("vat workbook bytes", () => {
   it("writes the company header and a zip when more than one book is produced", async () => {
     const rows = [
       line({ sheet: "TD", side: "sales", bill_no: "TD6910001" }),
-      line({ sheet: "เครดิต", side: "purchase", bill_no: "B2610-001", party_name: "ร้าน" }),
+      line({
+        sheet: "เครดิต",
+        side: "purchase",
+        bill_no: "B2610-001",
+        display_bill_no: "INV-SHOP-001",
+        party_name: "ร้าน",
+      }),
     ];
     const one = await buildVatRegisterDownload(rows, {
       month: "2026-10",

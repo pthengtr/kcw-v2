@@ -10,6 +10,7 @@ import {
   mergeVatUploadedBounds,
   monthEndIso,
   monthStartIso,
+  purchaseTaxInvoiceDisplay,
   vatLineKey,
   type IssuedFullInvoice,
   type VatPaidStatus,
@@ -148,6 +149,17 @@ function nextMonthStart(monthStart: string): string {
   return `${y}-${m}-01`;
 }
 
+type PurchaseBillMeta = {
+  code: string | null;
+  name: string | null;
+  /** PIMAS.NOTENO — creditor tax invoice / เลขที่บิลเจ้าหนี้. */
+  noteNo: string | null;
+};
+
+/**
+ * Fill purchase creditor identity and show PIMAS.NOTENO in เลขที่.
+ * bill_no (BN / BILLNO) is unchanged so line_key, files, and amounts stay put.
+ */
 async function attachPurchaseCreditors(
   supabase: SupabaseClient,
   rows: VatRegisterRow[],
@@ -161,23 +173,36 @@ async function attachPurchaseCreditors(
   const { data, error } = await supabase
     .schema("raw_kcw")
     .from("raw_hq_pimas_purchase_bills")
-    .select("BILLNO, ACCTNO, ACCTNAME")
+    .select("BILLNO, ACCTNO, ACCTNAME, NOTENO")
     .gte("BILLDATE", monthStart)
     .lt("BILLDATE", nextMonthStart(monthStart))
     .limit(5000);
   if (error || !Array.isArray(data)) return rows;
 
-  const byBill = new Map<string, { code: string | null; name: string | null }>();
+  const byBill = new Map<string, PurchaseBillMeta>();
   for (const record of data as Record<string, unknown>[]) {
     const billNo = asString(record.BILLNO).trim().toUpperCase();
     if (!billNo) continue;
-    const next = creditorIdentity({
+    const identity = creditorIdentity({
       code: asNullable(record.ACCTNO),
       name: asNullable(record.ACCTNAME),
     });
+    const next: PurchaseBillMeta = {
+      ...identity,
+      noteNo: asNullable(record.NOTENO),
+    };
     const prev = byBill.get(billNo);
-    if (!prev || (!prev.name && next.name) || (!prev.code && next.code)) {
-      byBill.set(billNo, next);
+    if (
+      !prev ||
+      (!prev.name && next.name) ||
+      (!prev.code && next.code) ||
+      (!prev.noteNo && next.noteNo)
+    ) {
+      byBill.set(billNo, {
+        code: next.code ?? prev?.code ?? null,
+        name: next.name ?? prev?.name ?? null,
+        noteNo: next.noteNo ?? prev?.noteNo ?? null,
+      });
     }
   }
 
@@ -204,7 +229,10 @@ async function attachPurchaseCreditors(
       }
       for (const [billNo, party] of byBill) {
         if (party.code && !party.name && names.has(party.code)) {
-          byBill.set(billNo, { code: party.code, name: names.get(party.code) ?? null });
+          byBill.set(billNo, {
+            ...party,
+            name: names.get(party.code) ?? null,
+          });
         }
       }
     }
@@ -213,11 +241,11 @@ async function attachPurchaseCreditors(
   return rows.map((row) => {
     if (row.side !== "purchase" || row.source === "expense") return row;
     const party = byBill.get(row.bill_no.trim().toUpperCase());
-    if (!party) return row;
     return {
       ...row,
-      party_code: party.code ?? row.party_code,
-      party_name: row.party_name || party.name,
+      party_code: party?.code ?? row.party_code,
+      party_name: row.party_name || party?.name || null,
+      display_bill_no: purchaseTaxInvoiceDisplay(party?.noteNo),
     };
   });
 }

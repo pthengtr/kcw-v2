@@ -51,6 +51,7 @@ import {
   fullInvoiceLineKey,
   monthEndIso,
   monthStartIso,
+  purchaseShowsBnRef,
   pruneVatSheetSelection,
   splitInclusiveVat,
   tadRefFromToRemark,
@@ -719,7 +720,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="เลขที่บิล ชื่อคู่ค้า หรือเลขผู้เสียภาษี"
+          placeholder="เลข BN เลขที่ใบกำกับ ชื่อคู่ค้า หรือเลขผู้เสียภาษี"
         />
       </label>
 
@@ -996,9 +997,15 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 }
 
 function BillNumber({ row }: { row: VatRegisterRow }) {
+  const showBn = purchaseShowsBnRef(row) && row.bill_no.trim() !== "";
   return (
     <span className="block min-w-0">
       <span className="block">{row.display_bill_no}</span>
+      {showBn ? (
+        <span className="block font-mono text-xs font-normal text-slate-500">
+          BN {row.bill_no}
+        </span>
+      ) : null}
       {row.full_invoice_docno ? (
         <span className="block text-xs font-normal text-slate-500">
           ออกใบเต็มแล้ว: {row.full_invoice_docno}
@@ -1748,6 +1755,9 @@ function LineDialog({
             <DialogHeader className="text-left">
               <DialogTitle>
                 {row.sheet} · {row.display_bill_no}
+                {purchaseShowsBnRef(row) && row.bill_no.trim()
+                  ? ` · BN ${row.bill_no}`
+                  : ""}
               </DialogTitle>
               {row.full_invoice_docno ? (
                 <p className="text-sm text-slate-600">ออกใบเต็มแล้ว: {row.full_invoice_docno}</p>
