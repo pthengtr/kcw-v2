@@ -255,6 +255,36 @@ export function vatLineKey(parts: {
   return createHash("md5").update(raw, "utf8").digest("hex");
 }
 
+/**
+ * Purchase tax-book sheet from PIMAS BOOKNO (same mapping as vw_vat_register).
+ * Returns null when the book is not in the VAT purchase sheets.
+ */
+export function purchaseVatSheetFromBookno(
+  bookno: string | null | undefined
+): "เครดิต" | "สด" | "ลดหนี้ซื้อ" | "เพิ่มหนี้ซื้อ" | "Unknown" | null {
+  const raw = String(bookno ?? "").trim().replace(/\.0$/, "");
+  if (!raw) return "Unknown";
+  if (raw === "1" || raw === "1_0") return "เครดิต";
+  if (raw === "2" || raw === "2_0") return "สด";
+  if (raw === "5" || raw === "5_0") return "ลดหนี้ซื้อ";
+  if (raw === "6" || raw === "6_0") return "เพิ่มหนี้ซื้อ";
+  return null;
+}
+
+/**
+ * Auto-heal only when the current line has no files and exactly one orphan key
+ * shares the bill. Used by unit tests; SQL heal_vat_line_evidence enforces the
+ * same uniqueness rule against live orphans.
+ */
+export function pickVatEvidenceHealSource(input: {
+  targetHasFiles: boolean;
+  orphanKeys: readonly string[];
+}): string | null {
+  if (input.targetHasFiles) return null;
+  const keys = [...new Set(input.orphanKeys.filter((key) => Boolean(key)))];
+  return keys.length === 1 ? keys[0]! : null;
+}
+
 /** Notebook reporting month: Bangkok today minus 10 days. */
 export function vatReportingMonth(now = new Date()): string {
   const [year, month, day] = bangkokTodayIso(now).split("-").map(Number);

@@ -616,3 +616,70 @@ export async function findVatRegisterLine(
   }
   return findIssuedFullInvoiceLine(supabase, lineKey, monthStart);
 }
+
+/**
+ * When bill_no/date/sheet change, evidence stays on the old line_key. If this
+ * line has no files yet, try to move the unique orphan that shares bill_no.
+ * Best-effort: failures are logged and ignored so the register still loads.
+ */
+export async function healVatLineEvidenceIfOrphaned(
+  supabase: SupabaseClient,
+  line: {
+    line_key: string;
+    branch: string;
+    side: string;
+    sheet: string;
+    bill_no: string;
+    bill_date: string;
+  }
+): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.schema("ops").rpc("heal_vat_line_evidence", {
+      p_to: line.line_key,
+      p_branch: line.branch,
+      p_side: line.side,
+      p_bill_no: line.bill_no,
+      p_doc_type: line.sheet,
+      p_bill_date: line.bill_date.slice(0, 10),
+    });
+    if (error) {
+      console.error("vat evidence heal", error);
+      return false;
+    }
+    return data === true;
+  } catch (error) {
+    console.error("vat evidence heal", error);
+    return false;
+  }
+}
+
+/** Move evidence/files from an old line_key to the current one (amend path). */
+export async function rekeyVatLineEvidence(
+  supabase: SupabaseClient,
+  input: {
+    fromKey: string;
+    toKey: string;
+    sheet: string;
+    billNo: string;
+    billDate: string;
+  }
+): Promise<boolean> {
+  if (!input.fromKey || !input.toKey || input.fromKey === input.toKey) return false;
+  try {
+    const { data, error } = await supabase.schema("ops").rpc("rekey_vat_line_evidence", {
+      p_from: input.fromKey,
+      p_to: input.toKey,
+      p_doc_type: input.sheet,
+      p_bill_no: input.billNo,
+      p_bill_date: input.billDate.slice(0, 10),
+    });
+    if (error) {
+      console.error("vat evidence rekey", error);
+      return false;
+    }
+    return data === true;
+  } catch (error) {
+    console.error("vat evidence rekey", error);
+    return false;
+  }
+}

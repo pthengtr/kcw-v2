@@ -3,7 +3,10 @@ import { z } from "zod";
 
 import { requireVatRegisterRead, requireVatRegisterWrite } from "@/lib/vat/access";
 import { isIssuedToBill, monthStartIso } from "@/lib/vat/register";
-import { findVatRegisterLine } from "@/lib/vat/register-queries";
+import {
+  findVatRegisterLine,
+  healVatLineEvidenceIfOrphaned,
+} from "@/lib/vat/register-queries";
 import type { VatExpenseImage, VatFileKind, VatRegisterFile } from "@/lib/vat/register";
 import {
   VAT_UPLOAD_MAX_BYTES,
@@ -76,6 +79,9 @@ export async function GET(
     if (!line) {
       return NextResponse.json({ error: "ไม่พบรายการ" }, { status: 404 });
     }
+
+    // Bill edits change line_key; pull orphaned uploads onto this key when empty.
+    await healVatLineEvidenceIfOrphaned(supabase, line);
 
     const { data, error } = await supabase
       .schema("ops")
@@ -229,6 +235,7 @@ export async function POST(
       );
     }
 
+    await healVatLineEvidenceIfOrphaned(supabase, line);
     await ensureEvidence(supabase, line, permCheck.userId);
 
     const storagePath = `${lineKey}/${kindParsed.data}/${crypto.randomUUID()}.${ext}`;
