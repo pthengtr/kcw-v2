@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { Boxes, Package, Percent, ShoppingCart, Wallet } from "lucide-react";
+import { Boxes, Percent, ShoppingCart, Wallet } from "lucide-react";
 
 import { buildProductSalesHighlights } from "@/lib/bi/highlights";
 import { isBranchMixPieApplicable } from "@/lib/bi/product-sales-chart";
@@ -110,9 +110,9 @@ export default function ProductSalesDetail({
             </p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">สต็อก / ต้นทุนล่าสุด</p>
+            <p className="text-xs text-muted-foreground">ต้นทุนล่าสุด</p>
             <p className="text-sm text-slate-800">
-              คงเหลือ {formatCount(product.on_hand_qty)} · COSTLAST{" "}
+              COSTLAST{" "}
               {product.costlast == null
                 ? "—"
                 : formatBaht(product.costlast, true)}
@@ -162,12 +162,6 @@ export default function ProductSalesDetail({
           value={formatCount(overview.purchase.buy_qty)}
           hint={`${formatBaht(overview.purchase.buy_amount_net)} · ${formatCount(overview.purchase.buy_bills)} บิล HQ — ไม่ใช่ COGS`}
           icon={<ShoppingCart className="h-4 w-4" />}
-        />
-        <SalesKpiCard
-          title="คงเหลือ HQ"
-          value={formatCount(product.on_hand_qty)}
-          hint="QTYOH2 จาก ICMAS ณ ตอนซิงก์ล่าสุด"
-          icon={<Package className="h-4 w-4" />}
         />
       </section>
 

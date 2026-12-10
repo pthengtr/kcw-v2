@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Boxes,
   Loader2,
-  Package,
   Percent,
   RefreshCcw,
   ShoppingCart,
@@ -530,12 +529,6 @@ export default function ProductSalesPage() {
               value={formatCount(totals.buy_qty)}
               hint={`${formatBaht(totals.buy_amount_net)} · ${formatCount(totals.buy_bills)} บิล HQ — ไม่ใช่ COGS`}
               icon={<ShoppingCart className="h-4 w-4" />}
-            />
-            <SalesKpiCard
-              title="คงเหลือ HQ"
-              value={formatCount(totals.on_hand_qty)}
-              hint="รวม QTYOH2 ของ SKU ที่เลือก"
-              icon={<Package className="h-4 w-4" />}
             />
           </section>
 
