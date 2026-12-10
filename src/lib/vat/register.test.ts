@@ -909,6 +909,17 @@ describe("vat register search and accounting use", () => {
     ).toEqual(["A1", "A2"]);
   });
 
+  it("treats empty bill-date bounds as unbounded", () => {
+    const early = { ...line, bill_date: "2026-11-01", bill_no: "A1" };
+    const late = { ...line, bill_date: "2026-11-30", bill_no: "A3" };
+    expect(vatRegisterInDateRange(early, "", "")).toBe(true);
+    expect(vatRegisterInDateRange(late, null, undefined)).toBe(true);
+    expect(vatRegisterInDateRange(early, "", "2026-11-15")).toBe(true);
+    expect(vatRegisterInDateRange(late, "", "2026-11-15")).toBe(false);
+    expect(vatRegisterInDateRange(early, "2026-11-15", "")).toBe(false);
+    expect(vatRegisterInDateRange(late, "2026-11-15", "")).toBe(true);
+  });
+
   it("defaults to no upload-date limit and filters by upload window", () => {
     const direct = {
       ...line,

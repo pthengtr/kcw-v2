@@ -49,7 +49,6 @@ import {
   summarizeVatRegister,
   summarizeVatRegisterMoney,
   fullInvoiceLineKey,
-  monthEndIso,
   monthStartIso,
   purchaseShowsBnRef,
   pruneVatSheetSelection,
@@ -232,17 +231,12 @@ function vatCell(id: VatRegisterColumnId, row: VatRegisterRow, index: number): R
   }
 }
 
-function monthDateBounds(monthValue: string): { from: string; to: string } {
-  const start = monthStartIso(monthValue);
-  return { from: start, to: monthEndIso(start) };
-}
-
 export default function VatRegisterPage({ readOnly = false }: { readOnly?: boolean }) {
   const initialMonth = vatReportingMonth();
-  const initialBounds = monthDateBounds(initialMonth);
   const [month, setMonth] = useState(initialMonth);
-  const [dateFrom, setDateFrom] = useState(initialBounds.from);
-  const [dateTo, setDateTo] = useState(initialBounds.to);
+  /** Empty = no bill-date limit (default); month filter alone applies. */
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   /** Empty = no upload-date limit (default). */
   const [uploadFrom, setUploadFrom] = useState("");
   const [uploadTo, setUploadTo] = useState("");
@@ -264,13 +258,6 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-
-  function changeMonth(next: string) {
-    setMonth(next);
-    const bounds = monthDateBounds(next);
-    setDateFrom(bounds.from);
-    setDateTo(bounds.to);
-  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -539,12 +526,12 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           <Input
             type="month"
             value={month}
-            onChange={(event) => changeMonth(event.target.value)}
+            onChange={(event) => setMonth(event.target.value)}
             className="w-full"
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">จากวันที่</span>
+          <span className="text-slate-600">วันที่บิลตั้งแต่</span>
           <Input
             type="date"
             value={dateFrom}
@@ -554,7 +541,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           />
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">ถึงวันที่</span>
+          <span className="text-slate-600">วันที่บิลถึง</span>
           <Input
             type="date"
             value={dateTo}

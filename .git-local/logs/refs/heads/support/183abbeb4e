@@ -1,0 +1,1 @@
+0800cb67261d33196db405a698b2505fdba831fd 60ad1066a32ba8e37ebc35f0dad3c368aae0dad4 Pannawit <pannawit@example.com> 1796912311 +0700	commit: fix(vat-register): default bill-date filters empty and independent of doc month
