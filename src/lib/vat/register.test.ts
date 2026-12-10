@@ -88,20 +88,30 @@ describe("purchaseVatSheetFromBookno", () => {
 });
 
 describe("purchase tax invoice display", () => {
-  it("prefers PIMAS.NOTENO, else BILLNO, else the missing label", () => {
-    expect(purchaseTaxInvoiceDisplay("7STATE11/69", "B2611-0865")).toBe("7STATE11/69");
+  it("uses BILLNO for modern rows; ignores pay-note NOTENO", () => {
+    expect(purchaseTaxInvoiceDisplay("BIL-H-261200135", "D-H-261100129")).toBe(
+      "D-H-261100129"
+    );
+    expect(purchaseTaxInvoiceDisplay("BN-20261200099", "D-H-261100295")).toBe(
+      "D-H-261100295"
+    );
     expect(purchaseTaxInvoiceDisplay(null, "IV6911/271")).toBe("IV6911/271");
     expect(purchaseTaxInvoiceDisplay("  ", "IV6911/271")).toBe("IV6911/271");
+    // Legacy leftover vendor invoice in NOTENO while BILLNO was still BN*.
+    expect(purchaseTaxInvoiceDisplay("7STATE11/69", "BN691200351")).toBe("7STATE11/69");
+    expect(purchaseTaxInvoiceDisplay("BIL-H-261200135", "BN691200303")).toBe(
+      "BN691200303"
+    );
     expect(purchaseTaxInvoiceDisplay(null, "  ")).toBe(VAT_MISSING_TAX_INVOICE_NO);
     expect(purchaseTaxInvoiceDisplay(null)).toBe(VAT_MISSING_TAX_INVOICE_NO);
   });
 
-  it("shows BN only when purchase display differs from BILLNO", () => {
+  it("shows BN subtitle only for legacy PARTS9 BN###### with a different เลขที่", () => {
     expect(
       purchaseShowsBnRef({
         side: "purchase",
         source: "parts9",
-        bill_no: "B2611-0865",
+        bill_no: "BN691200351",
         display_bill_no: "7STATE11/69",
       })
     ).toBe(true);
@@ -109,8 +119,17 @@ describe("purchase tax invoice display", () => {
       purchaseShowsBnRef({
         side: "purchase",
         source: "parts9",
-        bill_no: "IV6911/271",
-        display_bill_no: "IV6911/271",
+        bill_no: "D-H-261100129",
+        display_bill_no: "D-H-261100129",
+      })
+    ).toBe(false);
+    // Modern row must not label BILLNO as BN under a pay-note display.
+    expect(
+      purchaseShowsBnRef({
+        side: "purchase",
+        source: "parts9",
+        bill_no: "D-H-261100129",
+        display_bill_no: "BIL-H-261200135",
       })
     ).toBe(false);
     expect(

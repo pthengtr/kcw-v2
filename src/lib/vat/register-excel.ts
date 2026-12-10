@@ -124,7 +124,7 @@ type BookLine = {
   dateIso: string;
   /** Source bill_no — sort key and sales compact range. */
   rawBill: string;
-  /** Value written in the เลขที่ column (sales: shortened; purchase: NOTENO). */
+  /** Value written in the เลขที่ column (sales: shortened; purchase: BILLNO / display). */
   bill: string;
   party: string;
   taxId: string;
