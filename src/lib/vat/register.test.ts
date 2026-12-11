@@ -23,8 +23,13 @@ import {
   vatBillDrill,
   vatLineKey,
   vatDocumentsComplete,
+  vatDocTrackingOutstanding,
   vatInvoiceCount,
   vatInvoiceLabel,
+  vatInvoiceOutstanding,
+  vatReceiptOutstanding,
+  filterVatDocTrackingRows,
+  groupVatRowsByParty,
   mergeVatUploadedBounds,
   vatRegisterInDateRange,
   vatRegisterInUploadDateRange,
@@ -42,6 +47,7 @@ import {
   vatTracksPayment,
   vatUploadDocMonth,
   splitInclusiveVat,
+  VAT_DOC_TRACK_FROM,
   type VatRegisterKpiKey,
   type VatRegisterRow,
 } from "./register";
@@ -521,6 +527,162 @@ describe("required documents", () => {
     ).toBe(false);
   });
 });
+
+describe("vat document tracking queue", () => {
+  const base = {
+    sheet: "เครดิต",
+    invoice_count: 0,
+    receipt_count: 0,
+    paid_status: "unpaid" as const,
+    paid_on: null as string | null,
+    watch_invoice: false,
+    watch_receipt: false,
+    accounting_unused: false,
+    full_invoice_docno: null as string | null,
+    source: "parts9",
+  };
+
+  it("auto-tracks invoices from the Nov 2569 cutoff", () => {
+    expect(
+      vatInvoiceOutstanding({ ...base, bill_date: "2026-11-01" })
+    ).toBe(true);
+    expect(
+      vatInvoiceOutstanding({ ...base, bill_date: "2026-10-31" })
+    ).toBe(false);
+    expect(
+      vatInvoiceOutstanding({
+        ...base,
+        bill_date: "2026-10-31",
+        watch_invoice: true,
+      })
+    ).toBe(true);
+    expect(
+      vatInvoiceOutstanding({
+        ...base,
+        bill_date: "2026-11-15",
+        invoice_count: 1,
+      })
+    ).toBe(false);
+  });
+
+  it("auto-tracks receipts by paid_on cutoff, not bill_date", () => {
+    expect(
+      vatReceiptOutstanding({
+        ...base,
+        bill_date: "2026-09-15",
+        paid_status: "paid",
+        paid_on: "2026-11-05",
+      })
+    ).toBe(true);
+    expect(
+      vatReceiptOutstanding({
+        ...base,
+        bill_date: "2026-11-15",
+        paid_status: "unpaid",
+        paid_on: null,
+      })
+    ).toBe(false);
+    expect(
+      vatReceiptOutstanding({
+        ...base,
+        bill_date: "2026-09-15",
+        paid_status: "unpaid",
+        paid_on: null,
+        watch_receipt: true,
+      })
+    ).toBe(true);
+    expect(
+      vatReceiptOutstanding({
+        ...base,
+        sheet: "สด",
+        bill_date: "2026-11-15",
+        paid_status: "paid",
+        paid_on: "2026-11-15",
+      })
+    ).toBe(false);
+  });
+
+  it("drops lines from the queue once documents are present", () => {
+    expect(
+      vatDocTrackingOutstanding({
+        ...base,
+        bill_date: "2026-11-01",
+        invoice_count: 1,
+        receipt_count: 1,
+        paid_status: "paid",
+        paid_on: "2026-11-02",
+      })
+    ).toBe(false);
+  });
+
+  it("groups outstanding rows by party and filters by kind", () => {
+    const rows: VatRegisterRow[] = [
+      {
+        ...minimalTrackRow("a", "Acme", "2026-11-02", "เครดิต"),
+        invoice_count: 0,
+        receipt_count: 0,
+        paid_status: "paid",
+        paid_on: "2026-11-10",
+      },
+      {
+        ...minimalTrackRow("b", "Acme", "2026-11-03", "เครดิต"),
+        invoice_count: 1,
+        receipt_count: 0,
+        paid_status: "paid",
+        paid_on: "2026-11-11",
+      },
+      {
+        ...minimalTrackRow("c", "Beta", "2026-11-04", "สด"),
+        invoice_count: 0,
+        receipt_count: 0,
+      },
+    ];
+    const groups = groupVatRowsByParty(filterVatDocTrackingRows(rows));
+    expect(groups.map((g) => g.partyName)).toEqual(["Acme", "Beta"]);
+    expect(groups[0]?.rows).toHaveLength(2);
+    expect(filterVatDocTrackingRows(rows, { kind: "receipt" }).map((r) => r.line_key)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(VAT_DOC_TRACK_FROM).toBe("2026-11-01");
+  });
+});
+
+function minimalTrackRow(
+  lineKey: string,
+  party: string,
+  billDate: string,
+  sheet: string
+): VatRegisterRow {
+  return {
+    line_key: lineKey,
+    report_month: `${billDate.slice(0, 7)}-01`,
+    branch: "HQ",
+    side: sheet === "สด" || sheet === "เครดิต" ? "purchase" : "sales",
+    sheet,
+    source: "parts9",
+    source_ref: null,
+    bill_date: billDate,
+    bill_no: lineKey.toUpperCase(),
+    display_bill_no: lineKey.toUpperCase(),
+    party_name: party,
+    party_code: null,
+    tax_id: null,
+    before_vat: 100,
+    vat: 7,
+    after_vat: 107,
+    detail: null,
+    remark: null,
+    paid_status: "unpaid",
+    paid_on: null,
+    paid_from_reminder: false,
+    note: null,
+    invoice_count: 0,
+    receipt_count: 0,
+    accounting_unused: false,
+    full_invoice_docno: null,
+  };
+}
 
 describe("vat register summary", () => {
   const rows = [

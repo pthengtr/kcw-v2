@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOnlineFeeDeductionPayment } from "@/lib/expense/pv-issue";
 import { creditorIdentity } from "@/lib/po/creditor";
 
+import { bangkokTodayIso } from "@/lib/bi/sales-periods";
+
 import { displayInvoiceCount } from "./generated-bill";
 import {
   applyIssuedFullInvoices,
@@ -11,6 +13,9 @@ import {
   monthEndIso,
   monthStartIso,
   purchaseTaxInvoiceDisplay,
+  VAT_DOC_TRACK_FROM,
+  VAT_DOC_TRACK_RECEIPT_LOOKBACK,
+  vatDocTrackingOutstanding,
   vatLineKey,
   type IssuedFullInvoice,
   type VatPaidStatus,
@@ -36,6 +41,72 @@ function asString(value: unknown): string {
 function asNullable(value: unknown): string | null {
   const text = asString(value).trim();
   return text === "" ? null : text;
+}
+
+function mapVatRegisterRow(row: Record<string, unknown>): VatRegisterRow {
+  const status: VatPaidStatus =
+    asString(row.paid_status) === "paid" ? "paid" : "unpaid";
+  return {
+    line_key: asString(row.line_key),
+    report_month: asString(row.report_month).slice(0, 10),
+    bill_month: row.bill_month ? asString(row.bill_month).slice(0, 10) : null,
+    branch: asString(row.branch),
+    side: asString(row.side) === "purchase" ? "purchase" : "sales",
+    sheet: asString(row.sheet),
+    source: asString(row.source),
+    source_ref: asNullable(row.source_ref),
+    bill_date: asString(row.bill_date).slice(0, 10),
+    bill_no: asString(row.bill_no),
+    display_bill_no: asString(row.display_bill_no),
+    party_name: asNullable(row.party_name),
+    party_code: asNullable(row.party_code),
+    tax_id: asNullable(row.tax_id),
+    before_vat: asNumber(row.before_vat),
+    vat: asNumber(row.vat),
+    after_vat: asNumber(row.after_vat),
+    book_before_vat:
+      row.book_before_vat == null ? asNumber(row.before_vat) : asNumber(row.book_before_vat),
+    book_vat: row.book_vat == null ? asNumber(row.vat) : asNumber(row.book_vat),
+    book_after_vat:
+      row.book_after_vat == null ? asNumber(row.after_vat) : asNumber(row.book_after_vat),
+    amount_overridden: row.amount_overridden === true,
+    detail: asNullable(row.detail),
+    remark: asNullable(row.remark),
+    paid_status: status,
+    paid_on: row.paid_on ? asString(row.paid_on).slice(0, 10) : null,
+    paid_from_reminder: row.paid_from_reminder === true,
+    note: asNullable(row.note),
+    doc_month: row.doc_month ? asString(row.doc_month).slice(0, 10) : null,
+    accounting_month: row.accounting_month
+      ? asString(row.accounting_month).slice(0, 10)
+      : null,
+    first_uploaded_at: row.first_uploaded_at
+      ? asString(row.first_uploaded_at)
+      : null,
+    last_uploaded_at: row.last_uploaded_at ? asString(row.last_uploaded_at) : null,
+    first_invoice_uploaded_at: row.first_invoice_uploaded_at
+      ? asString(row.first_invoice_uploaded_at)
+      : null,
+    first_receipt_uploaded_at: row.first_receipt_uploaded_at
+      ? asString(row.first_receipt_uploaded_at)
+      : null,
+    last_receipt_uploaded_at: row.last_receipt_uploaded_at
+      ? asString(row.last_receipt_uploaded_at)
+      : null,
+    receipt_date: row.receipt_date
+      ? asString(row.receipt_date).slice(0, 10)
+      : null,
+    invoice_count: displayInvoiceCount(
+      asString(row.sheet),
+      asNumber(row.invoice_count),
+      asString(row.bill_date)
+    ),
+    receipt_count: asNumber(row.receipt_count),
+    watch_invoice: row.watch_invoice === true,
+    watch_receipt: row.watch_receipt === true,
+    accounting_unused: row.accounting_unused === true,
+    full_invoice_docno: null,
+  };
 }
 
 export async function fetchVatRegister(
@@ -65,70 +136,13 @@ export async function fetchVatRegister(
   if (error) throw error;
   if (!Array.isArray(data)) return [];
 
-  const rows: VatRegisterRow[] = (data as Record<string, unknown>[]).map((row): VatRegisterRow => {
-    const status: VatPaidStatus =
-      asString(row.paid_status) === "paid" ? "paid" : "unpaid";
-    return {
-      line_key: asString(row.line_key),
-      report_month: asString(row.report_month).slice(0, 10),
-      bill_month: row.bill_month ? asString(row.bill_month).slice(0, 10) : null,
-      branch: asString(row.branch),
-      side: asString(row.side) === "purchase" ? "purchase" : "sales",
-      sheet: asString(row.sheet),
-      source: asString(row.source),
-      source_ref: asNullable(row.source_ref),
-      bill_date: asString(row.bill_date).slice(0, 10),
-      bill_no: asString(row.bill_no),
-      display_bill_no: asString(row.display_bill_no),
-      party_name: asNullable(row.party_name),
-      party_code: asNullable(row.party_code),
-      tax_id: asNullable(row.tax_id),
-      before_vat: asNumber(row.before_vat),
-      vat: asNumber(row.vat),
-      after_vat: asNumber(row.after_vat),
-      book_before_vat:
-        row.book_before_vat == null ? asNumber(row.before_vat) : asNumber(row.book_before_vat),
-      book_vat: row.book_vat == null ? asNumber(row.vat) : asNumber(row.book_vat),
-      book_after_vat:
-        row.book_after_vat == null ? asNumber(row.after_vat) : asNumber(row.book_after_vat),
-      amount_overridden: row.amount_overridden === true,
-      detail: asNullable(row.detail),
-      remark: asNullable(row.remark),
-      paid_status: status,
-      paid_on: row.paid_on ? asString(row.paid_on).slice(0, 10) : null,
-      paid_from_reminder: row.paid_from_reminder === true,
-      note: asNullable(row.note),
-      doc_month: row.doc_month ? asString(row.doc_month).slice(0, 10) : null,
-      accounting_month: row.accounting_month
-        ? asString(row.accounting_month).slice(0, 10)
-        : null,
-      first_uploaded_at: row.first_uploaded_at
-        ? asString(row.first_uploaded_at)
-        : null,
-      last_uploaded_at: row.last_uploaded_at ? asString(row.last_uploaded_at) : null,
-      first_invoice_uploaded_at: row.first_invoice_uploaded_at
-        ? asString(row.first_invoice_uploaded_at)
-        : null,
-      first_receipt_uploaded_at: row.first_receipt_uploaded_at
-        ? asString(row.first_receipt_uploaded_at)
-        : null,
-      last_receipt_uploaded_at: row.last_receipt_uploaded_at
-        ? asString(row.last_receipt_uploaded_at)
-        : null,
-      receipt_date: row.receipt_date
-        ? asString(row.receipt_date).slice(0, 10)
-        : null,
-      invoice_count: displayInvoiceCount(
-        asString(row.sheet),
-        asNumber(row.invoice_count),
-        asString(row.bill_date)
-      ),
-      receipt_count: asNumber(row.receipt_count),
-      accounting_unused: row.accounting_unused === true,
-      full_invoice_docno: null,
-    };
-  });
-  const withCreditors = await attachPurchaseCreditors(supabase, rows, input.monthStart);
+  const rows = (data as Record<string, unknown>[]).map(mapVatRegisterRow);
+  const withCreditors = await attachPurchaseCreditors(
+    supabase,
+    rows,
+    input.monthStart,
+    monthEndIso(input.monthStart)
+  );
   const withInvoices = await attachFullInvoices(supabase, withCreditors);
   const enriched = await attachExpenseImages(supabase, withInvoices);
   if (basis !== "accounting") return enriched;
@@ -141,12 +155,73 @@ export async function fetchVatRegister(
   });
 }
 
-function nextMonthStart(monthStart: string): string {
-  const [year, month] = monthStart.slice(0, 7).split("-").map(Number);
-  const next = new Date(Date.UTC(year, month, 1));
-  const y = next.getUTCFullYear();
-  const m = String(next.getUTCMonth() + 1).padStart(2, "0");
-  return `${y}-${m}-01`;
+/** Multi-month BOOK lines (used by document-tracking outstanding queue). */
+export async function fetchVatRegisterRange(
+  supabase: SupabaseClient,
+  input: {
+    from: string;
+    to: string;
+    branch: string | null;
+    side: VatRegisterSide | null;
+  }
+): Promise<VatRegisterRow[]> {
+  const { data, error } = await supabase.rpc("fn_vat_register_json", {
+    p_from: input.from,
+    p_to: input.to,
+    p_branch: input.branch,
+    p_side: input.side,
+    p_expense: "created",
+  });
+  if (error) throw error;
+  if (!Array.isArray(data)) return [];
+
+  const rows = (data as Record<string, unknown>[]).map(mapVatRegisterRow);
+  const withCreditors = await attachPurchaseCreditors(
+    supabase,
+    rows,
+    input.from,
+    input.to
+  );
+  const withInvoices = await attachFullInvoices(supabase, withCreditors);
+  return attachExpenseImages(supabase, withInvoices);
+}
+
+/**
+ * Cross-month document chase queue: auto from cutoff + lookback for paid
+ * receipts, plus any watch-flagged older lines.
+ */
+export async function fetchVatDocTrackingOutstanding(
+  supabase: SupabaseClient,
+  input: {
+    branch: string | null;
+    side: VatRegisterSide | null;
+  }
+): Promise<VatRegisterRow[]> {
+  const today = bangkokTodayIso();
+  let from = VAT_DOC_TRACK_RECEIPT_LOOKBACK;
+
+  const { data: watchRows, error: watchError } = await supabase
+    .schema("ops")
+    .from("vat_line_evidence")
+    .select("bill_date")
+    .or("watch_invoice.eq.true,watch_receipt.eq.true")
+    .lt("bill_date", from)
+    .order("bill_date", { ascending: true })
+    .limit(1);
+  if (!watchError && Array.isArray(watchRows) && watchRows[0]) {
+    const earliest = asString(
+      (watchRows[0] as { bill_date?: unknown }).bill_date
+    ).slice(0, 10);
+    if (earliest && earliest < from) from = earliest;
+  }
+
+  const rows = await fetchVatRegisterRange(supabase, {
+    from,
+    to: today,
+    branch: input.branch,
+    side: input.side,
+  });
+  return rows.filter((row) => vatDocTrackingOutstanding(row, VAT_DOC_TRACK_FROM));
 }
 
 type PurchaseBillMeta = {
@@ -167,7 +242,8 @@ type PurchaseBillMeta = {
 async function attachPurchaseCreditors(
   supabase: SupabaseClient,
   rows: VatRegisterRow[],
-  monthStart: string
+  fromDate: string,
+  toDate: string
 ): Promise<VatRegisterRow[]> {
   const wanted = rows.some(
     (row) => row.side === "purchase" && row.source !== "expense"
@@ -178,9 +254,9 @@ async function attachPurchaseCreditors(
     .schema("raw_kcw")
     .from("raw_hq_pimas_purchase_bills")
     .select("BILLNO, ACCTNO, ACCTNAME, NOTENO")
-    .gte("BILLDATE", monthStart)
-    .lt("BILLDATE", nextMonthStart(monthStart))
-    .limit(5000);
+    .gte("BILLDATE", fromDate)
+    .lte("BILLDATE", toDate)
+    .limit(20000);
   if (error || !Array.isArray(data)) return rows;
 
   const byBill = new Map<string, PurchaseBillMeta>();
