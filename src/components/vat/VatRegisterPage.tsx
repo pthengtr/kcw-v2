@@ -61,7 +61,9 @@ import {
   vatAccountingMonth,
   vatBillDrill,
   VAT_DOC_TRACK_FROM,
+  vatDocTrackingManualOnly,
   vatDocTrackingOutstanding,
+  summarizeVatDocTracking,
   vatInvoiceCount,
   vatInvoiceLabel,
   vatInvoiceOutstanding,
@@ -405,6 +407,16 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
     if (!showReceipts && kpi === "missing_receipt") setKpi(null);
   }, [showPayment, showReceipts, kpi]);
 
+  const trackSummary = useMemo(
+    () =>
+      tracking
+        ? summarizeVatDocTracking(
+            filterVatDocTrackingRows(datedRows, { kind: "ALL", query })
+          )
+        : null,
+    [tracking, datedRows, query]
+  );
+
   const visible = useMemo(() => {
     if (tracking) {
       return filterVatDocTrackingRows(datedRows, { kind: trackKind, query });
@@ -655,9 +667,24 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
                 value={trackKind}
                 onChange={(value) => setTrackKind(value as TrackKindFilter)}
                 options={[
-                  ["ALL", "ทั้งหมด"],
-                  ["invoice", "ค้างใบกำกับ"],
-                  ["receipt", "ค้างใบเสร็จ"],
+                  [
+                    "ALL",
+                    trackSummary
+                      ? `ทั้งหมด (${trackSummary.total.toLocaleString("th-TH")})`
+                      : "ทั้งหมด",
+                  ],
+                  [
+                    "invoice",
+                    trackSummary
+                      ? `ค้างใบกำกับ (${trackSummary.missingInvoice.toLocaleString("th-TH")})`
+                      : "ค้างใบกำกับ",
+                  ],
+                  [
+                    "receipt",
+                    trackSummary
+                      ? `ค้างใบเสร็จ (${trackSummary.missingReceipt.toLocaleString("th-TH")})`
+                      : "ค้างใบเสร็จ",
+                  ],
                 ]}
               />
               {readOnly ? null : (
@@ -876,6 +903,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           groups={partyGroups}
           empty={visible.length === 0}
           query={query}
+          summary={trackSummary}
           onSelect={setSelected}
         />
       ) : null}
@@ -1172,12 +1200,14 @@ function TrackingList({
   groups,
   empty,
   query,
+  summary,
   onSelect,
 }: {
   loading: boolean;
   groups: ReturnType<typeof groupVatRowsByParty>;
   empty: boolean;
   query: string;
+  summary: ReturnType<typeof summarizeVatDocTracking> | null;
   onSelect: (row: VatRegisterRow) => void;
 }) {
   if (loading) {
@@ -1196,15 +1226,33 @@ function TrackingList({
       </p>
     );
   }
+  const visibleCount = groups.reduce((sum, group) => sum + group.rows.length, 0);
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-slate-600">
-        {groups.length.toLocaleString("th-TH")} คู่ค้า ·{" "}
-        {groups
-          .reduce((sum, group) => sum + group.rows.length, 0)
-          .toLocaleString("th-TH")}{" "}
-        รายการค้าง
-      </p>
+      <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+        <p className="font-medium text-slate-900">
+          {groups.length.toLocaleString("th-TH")} คู่ค้า ·{" "}
+          {visibleCount.toLocaleString("th-TH")} รายการค้าง
+        </p>
+        {summary ? (
+          <p className="mt-1 text-xs text-slate-600 sm:text-sm">
+            ค้างใบกำกับ {summary.missingInvoice.toLocaleString("th-TH")}
+            {summary.invoiceOnly !== summary.missingInvoice
+              ? ` (อย่างเดียว ${summary.invoiceOnly.toLocaleString("th-TH")})`
+              : ""}
+            {" · "}
+            ค้างใบเสร็จ {summary.missingReceipt.toLocaleString("th-TH")}
+            {summary.receiptOnly !== summary.missingReceipt
+              ? ` (อย่างเดียว ${summary.receiptOnly.toLocaleString("th-TH")})`
+              : ""}
+            {summary.both > 0
+              ? ` · ค้างทั้งคู่ ${summary.both.toLocaleString("th-TH")}`
+              : ""}
+            {" · "}
+            เพิ่มเอง {summary.manualOnly.toLocaleString("th-TH")}
+          </p>
+        ) : null}
+      </div>
       {groups.map((group) => (
         <section
           key={group.partyKey}
@@ -1220,6 +1268,7 @@ function TrackingList({
             {group.rows.map((row) => {
               const missingInvoice = vatInvoiceOutstanding(row);
               const missingReceipt = vatReceiptOutstanding(row);
+              const manual = vatDocTrackingManualOnly(row);
               return (
                 <li key={row.line_key}>
                   <button
@@ -1235,6 +1284,11 @@ function TrackingList({
                       <BillNumber row={row} />
                     </div>
                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                      {manual ? (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700 ring-1 ring-slate-200">
+                          เพิ่มเอง
+                        </span>
+                      ) : null}
                       <span
                         className={cn(
                           "rounded-full px-2 py-0.5 text-xs",
