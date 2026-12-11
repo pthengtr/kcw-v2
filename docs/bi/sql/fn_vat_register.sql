@@ -97,6 +97,35 @@ sales_detail AS (
       ELSE 0
     END
 ),
+purchase_vendor_dates AS (
+  -- HQ-receive stores the supplier tax-invoice date; PIMAS.BILLDATE is the
+  -- receive/posting date and must not drive the purchase VAT book.
+  SELECT DISTINCT ON (
+    upper(btrim(coalesce(
+      nullif(btrim(r.pimas_billno), ''),
+      nullif(btrim(r.vendor_billno), '')
+    )))
+  )
+    upper(btrim(coalesce(
+      nullif(btrim(r.pimas_billno), ''),
+      nullif(btrim(r.vendor_billno), '')
+    ))) AS bill_no,
+    r.vendor_bill_date
+  FROM hq_receive.receipts r
+  WHERE r.status = 'confirmed'
+    AND r.vendor_bill_date IS NOT NULL
+    AND coalesce(
+      nullif(btrim(r.pimas_billno), ''),
+      nullif(btrim(r.vendor_billno), '')
+    ) IS NOT NULL
+  ORDER BY
+    upper(btrim(coalesce(
+      nullif(btrim(r.pimas_billno), ''),
+      nullif(btrim(r.vendor_billno), '')
+    ))),
+    r.confirmed_at DESC NULLS LAST,
+    r.updated_at DESC
+),
 purchase_detail AS (
   SELECT DISTINCT ON (upper(btrim(d."BILLNO")))
     upper(btrim(d."BILLNO")) AS bill_no,
@@ -104,8 +133,8 @@ purchase_detail AS (
   FROM raw_kcw.raw_hq_pidet_purchase_lines d
   WHERE upper(btrim(coalesce(d."ISVAT", ''))) = 'Y'
     AND nullif(btrim(d."BILLNO"), '') IS NOT NULL
-    AND d."BILLDATE" >= p_from::text
-    AND d."BILLDATE" < (p_to + 1)::text
+    AND d."BILLDATE" >= (p_from - 45)::text
+    AND d."BILLDATE" < (p_to + 1 + 45)::text
   ORDER BY
     upper(btrim(d."BILLNO")),
     abs(curated_kcw.fn_vat_num(d."AMOUNT")) DESC,
@@ -113,10 +142,22 @@ purchase_detail AS (
 ),
 purchase_one AS (
   SELECT DISTINCT ON (upper(btrim(p."BILLNO")))
-    p.*
+    p.*,
+    v.vendor_bill_date
   FROM raw_kcw.raw_hq_pimas_purchase_bills p
-  WHERE p."BILLDATE" >= p_from::text
-    AND p."BILLDATE" < (p_to + 1)::text
+  LEFT JOIN purchase_vendor_dates v
+    ON v.bill_no = upper(btrim(p."BILLNO"))
+  WHERE (
+      (
+        p."BILLDATE" >= (p_from - 45)::text
+        AND p."BILLDATE" < (p_to + 1 + 45)::text
+      )
+      OR (
+        v.vendor_bill_date IS NOT NULL
+        AND v.vendor_bill_date >= p_from
+        AND v.vendor_bill_date <= p_to
+      )
+    )
   ORDER BY
     upper(btrim(p."BILLNO")),
     (curated_kcw.fn_vat_num(p."TAX") = 0),
@@ -126,11 +167,14 @@ purchase_bills AS (
   SELECT
     'HQ'::text AS branch,
     upper(btrim(p."BILLNO")) AS bill_no,
-    CASE
-      WHEN left(p."BILLDATE", 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-        THEN left(p."BILLDATE", 10)::date
-      ELSE NULL
-    END AS bill_date,
+    coalesce(
+      p.vendor_bill_date,
+      CASE
+        WHEN left(p."BILLDATE", 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          THEN left(p."BILLDATE", 10)::date
+        ELSE NULL
+      END
+    ) AS bill_date,
     CASE
       -- Notebook 31 loads BOOK_1_0, BOOK_2_0, BOOK_5_0, BOOK_6_0, and BOOK_UNKNOWN.
       -- A blank book number is Unknown. Other book numbers are not in the tax book.
@@ -344,6 +388,8 @@ books AS (
     p.remark
   FROM purchase_bills p
   WHERE p.bill_date IS NOT NULL
+    AND p.bill_date >= p_from
+    AND p.bill_date <= p_to
     AND p.bill_no <> ''
     AND p.sheet IS NOT NULL
 
