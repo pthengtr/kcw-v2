@@ -277,6 +277,14 @@ type PurchaseBillMeta = {
   noteNo: string | null;
 };
 
+/** Shift YYYY-MM-DD by whole UTC days (purchase meta window padding). */
+function shiftIsoDate(iso: string, days: number): string {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d!));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
 /**
  * Fill purchase creditor identity and เลขที่ (BILLNO first; NOTENO only for
  * legacy BN###### when it is not a pay-note). bill_no is unchanged so
@@ -293,12 +301,15 @@ async function attachPurchaseCreditors(
   );
   if (!wanted) return rows;
 
+  // Register bill_date may be hq_receive.vendor_bill_date while PIMAS.BILLDATE
+  // is the receive date (can differ by a few days / cross month). Widen the
+  // meta lookup so ACCTNO/NOTENO still resolve.
   const { data, error } = await supabase
     .schema("raw_kcw")
     .from("raw_hq_pimas_purchase_bills")
     .select("BILLNO, ACCTNO, ACCTNAME, NOTENO")
-    .gte("BILLDATE", fromDate)
-    .lte("BILLDATE", toDate)
+    .gte("BILLDATE", shiftIsoDate(fromDate, -45))
+    .lte("BILLDATE", shiftIsoDate(toDate, 45))
     .limit(20000);
   if (error || !Array.isArray(data)) return rows;
 

@@ -162,6 +162,10 @@ export type VatRegisterRow = {
   sheet: string;
   source: string;
   source_ref: string | null;
+  /**
+   * Tax-book date. Purchase parts9 prefers hq_receive.vendor_bill_date
+   * (supplier invoice date) over PIMAS.BILLDATE (receive/posting date).
+   */
   bill_date: string;
   /** Calendar month of the tax book (derived from bill_date). */
   bill_month?: string | null;
