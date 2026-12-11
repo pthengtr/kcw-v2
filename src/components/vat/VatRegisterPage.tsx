@@ -549,11 +549,15 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
     <main className="mx-auto flex w-full min-w-0 max-w-[1400px] flex-col gap-4 px-4 py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">รายงานภาษีขาย / ภาษีซื้อ</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">
+            {tracking ? "ติดตามเอกสารค้างรับ" : "รายงานภาษีขาย / ภาษีซื้อ"}
+          </h1>
           <p className="text-sm text-slate-600">
-            {readOnly
-              ? "ดูได้อย่างเดียว"
-              : "เล่มเดียวกับรายงาน Excel แนบใบกำกับได้ ส่วน TO / TAR และ TAD·CNTAD (ตั้งแต่ 1 พ.ย. 2569) ใช้เอกสารจากระบบ ไม่ต้องอัปโหลด ขาย TD กับซื้อเครดิตแนบใบเสร็จด้วย ติ๊กรายการที่บัญชีไม่ใช้ ยอดรวมจะนับเฉพาะรายการที่ใช้งาน"}
+            {tracking
+              ? "ค้างใบกำกับจาก 1 พ.ย. 2569 · ค้างใบเสร็จตามวันที่จ่าย · แนบครบแล้วหลุดจากคิวอัตโนมัติ"
+              : readOnly
+                ? "ดูได้อย่างเดียว"
+                : "เล่มเดียวกับรายงาน Excel แนบใบกำกับได้ ส่วน TO / TAR และ TAD·CNTAD (ตั้งแต่ 1 พ.ย. 2569) ใช้เอกสารจากระบบ ไม่ต้องอัปโหลด ขาย TD กับซื้อเครดิตแนบใบเสร็จด้วย ติ๊กรายการที่บัญชีไม่ใช้ ยอดรวมจะนับเฉพาะรายการที่ใช้งาน"}
           </p>
         </div>
         {tracking ? null : (
@@ -587,38 +591,38 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
             ]}
           />
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FilterSelect
-              label="มุมมองรายงาน"
-              value={view}
-              onChange={(value) => setView(value as ViewFilter)}
-              options={[
-                ["BOOK", "ตามเดือนเอกสาร"],
-                ["DOC", "ตามเดือนที่ส่งบัญชี"],
-                ["TRACK", "ติดตามเอกสาร"],
-              ]}
-            />
-            {tracking ? (
-              <div className="flex flex-col gap-1 text-sm">
-                <span className="text-slate-600">รายการค้าง</span>
-                <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700">
-                  สะสมข้ามเดือน · ใบกำกับจาก 1 พ.ย. 2569 · ใบเสร็จตามวันที่จ่าย
-                </p>
-              </div>
-            ) : (
-              <label className="flex flex-col gap-1 text-sm">
-                <span className="text-slate-600">
-                  {view === "DOC" ? "เดือนเอกสารบัญชี" : "เดือนรายงาน"}
-                </span>
-                <Input
-                  type="month"
-                  value={month}
-                  onChange={(event) => setMonth(event.target.value)}
-                  className="w-full"
-                />
-              </label>
-            )}
-          </div>
+          <FilterSegmented
+            label="มุมมอง"
+            value={view}
+            onChange={(value) => setView(value as ViewFilter)}
+            options={[
+              ["BOOK", "เดือนเอกสาร"],
+              ["DOC", "ส่งบัญชี"],
+              ["TRACK", "ติดตามเอกสาร"],
+            ]}
+            wide
+          />
+
+          {tracking ? (
+            <div className="flex flex-col gap-1 text-sm">
+              <span className="text-slate-600">รายการค้าง</span>
+              <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700">
+                สะสมข้ามเดือน · ใบกำกับจาก 1 พ.ย. 2569 · ใบเสร็จตามวันที่จ่าย
+              </p>
+            </div>
+          ) : (
+            <label className="flex max-w-xs flex-col gap-1 text-sm">
+              <span className="text-slate-600">
+                {view === "DOC" ? "เดือนเอกสารบัญชี" : "เดือนรายงาน"}
+              </span>
+              <Input
+                type="month"
+                value={month}
+                onChange={(event) => setMonth(event.target.value)}
+                className="w-full"
+              />
+            </label>
+          )}
 
           <FilterRadio
             name="branch"
@@ -1427,46 +1431,18 @@ function KpiFilterCard({
   );
 }
 
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: [string, string][];
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="text-slate-600">{label}</span>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map(([id, text]) => (
-            <SelectItem key={id} value={id}>
-              {text}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </label>
-  );
-}
-
 function FilterSegmented({
   label,
   value,
   onChange,
   options,
+  wide = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   options: [string, string][];
+  wide?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-1 text-sm">
@@ -1474,7 +1450,10 @@ function FilterSegmented({
       <div
         role="group"
         aria-label={label}
-        className="flex w-full max-w-md rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+        className={cn(
+          "flex w-full rounded-lg border border-slate-200 bg-slate-50 p-0.5",
+          wide ? "max-w-xl" : "max-w-md"
+        )}
       >
         {options.map(([id, text]) => {
           const active = value === id;
