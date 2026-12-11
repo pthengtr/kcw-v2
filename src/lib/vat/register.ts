@@ -190,6 +190,7 @@ export type VatRegisterRow = {
   remark: string | null;
   paid_status: VatPaidStatus;
   paid_on: string | null;
+  /** Auto from payment_reminder and/or paid PVMAS (VOUCDATE via PIMAS.NOTENO); read-only in UI. */
   paid_from_reminder: boolean;
   note: string | null;
   /** Explicit document month for accounting (YYYY-MM-01), set by accounting. */
