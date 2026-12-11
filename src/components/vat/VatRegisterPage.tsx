@@ -43,8 +43,10 @@ import {
 } from "@/lib/vat/prepare-upload-file";
 import {
   compareVatRegisterRows,
+  filterVatDocTrackingRows,
   filterVatRegisterBySheets,
   filterVatRegisterRows,
+  groupVatRowsByParty,
   isIssuedToBill,
   summarizeVatRegister,
   summarizeVatRegisterMoney,
@@ -58,11 +60,17 @@ import {
   resolveVatReceiptDate,
   vatAccountingMonth,
   vatBillDrill,
+  VAT_DOC_TRACK_FROM,
+  vatDocTrackingOutstanding,
+  vatInvoiceCount,
   vatInvoiceLabel,
+  vatInvoiceOutstanding,
   vatLineKey,
   vatReceiptDateFromUpload,
+  vatReceiptOutstanding,
   vatRegisterInDateRange,
   vatRegisterInUploadDateRange,
+  vatRegisterMatchesQuery,
   vatRegisterSheetTabs,
   vatReportingMonth,
   vatRequiresReceipt,
@@ -71,6 +79,7 @@ import {
   vatSheetSelectionHasAny,
   vatSheetSelectionIsAll,
   vatTracksPayment,
+  type VatDocTrackKind,
   type VatExpenseImage,
   type VatFileKind,
   type VatPaidStatus,
@@ -119,7 +128,8 @@ const COLUMN_STORAGE_KEY = "kcw-vat-register-columns";
 
 type BranchFilter = "ALL" | "HQ" | "SYP";
 type SideFilter = "ALL" | VatRegisterSide;
-type ViewFilter = "BOOK" | "DOC";
+type ViewFilter = "BOOK" | "DOC" | "TRACK";
+type TrackKindFilter = "ALL" | VatDocTrackKind;
 const PAGE_SIZE = 100;
 
 function readHiddenColumns(): VatRegisterColumnId[] {
@@ -244,6 +254,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const [branch, setBranch] = useState<BranchFilter>("ALL");
   const [side, setSide] = useState<SideFilter>("ALL");
   const [view, setView] = useState<ViewFilter>("BOOK");
+  const [trackKind, setTrackKind] = useState<TrackKindFilter>("ALL");
   const [selectedSheets, setSelectedSheets] = useState<VatSheetSelection>("ALL");
   const [kpiOpen, setKpiOpen] = useState(true);
   /** Date-range filters stay collapsed unless the user opens them. */
@@ -253,6 +264,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<VatRegisterRow | null>(null);
+  const [addOldOpen, setAddOldOpen] = useState(false);
   const [hiddenColumns, setHiddenColumns] = useState<VatRegisterColumnId[]>([]);
   const [columnsHydrated, setColumnsHydrated] = useState(false);
   const [query, setQuery] = useState("");
@@ -266,19 +278,34 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ month });
-      if (branch !== "ALL") params.set("branch", branch);
-      if (side !== "ALL") params.set("side", side);
-      if (view === "DOC") params.set("view", "doc");
-      const res = await fetch(`/api/vat/register?${params.toString()}`);
-      const json = (await res.json().catch(() => null)) as {
-        rows?: VatRegisterRow[];
-        error?: string;
-      } | null;
-      if (!res.ok || !json) {
-        throw new Error(json?.error || `โหลดรายงานไม่สำเร็จ (${res.status})`);
+      if (view === "TRACK") {
+        const params = new URLSearchParams();
+        if (branch !== "ALL") params.set("branch", branch);
+        if (side !== "ALL") params.set("side", side);
+        const res = await fetch(`/api/vat/register/outstanding?${params.toString()}`);
+        const json = (await res.json().catch(() => null)) as {
+          rows?: VatRegisterRow[];
+          error?: string;
+        } | null;
+        if (!res.ok || !json) {
+          throw new Error(json?.error || `โหลดรายการค้างไม่สำเร็จ (${res.status})`);
+        }
+        setRows(json.rows ?? []);
+      } else {
+        const params = new URLSearchParams({ month });
+        if (branch !== "ALL") params.set("branch", branch);
+        if (side !== "ALL") params.set("side", side);
+        if (view === "DOC") params.set("view", "doc");
+        const res = await fetch(`/api/vat/register?${params.toString()}`);
+        const json = (await res.json().catch(() => null)) as {
+          rows?: VatRegisterRow[];
+          error?: string;
+        } | null;
+        if (!res.ok || !json) {
+          throw new Error(json?.error || `โหลดรายงานไม่สำเร็จ (${res.status})`);
+        }
+        setRows(json.rows ?? []);
       }
-      setRows(json.rows ?? []);
       setPage(1);
     } catch (err) {
       setRows([]);
@@ -318,6 +345,8 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const allSheetsSelected = vatSheetSelectionIsAll(selectedSheets, sheets);
   const hasSheetSelection = vatSheetSelectionHasAny(selectedSheets);
 
+  const tracking = view === "TRACK";
+
   const sheetRows = useMemo(() => {
     const filtered = filterVatRegisterBySheets(rows, selectedSheets);
     return [...filtered].sort(compareVatRegisterRows);
@@ -325,12 +354,14 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 
   const datedRows = useMemo(
     () =>
-      sheetRows.filter(
-        (row) =>
-          vatRegisterInDateRange(row, dateFrom, dateTo) &&
-          vatRegisterInUploadDateRange(row, uploadFrom, uploadTo)
-      ),
-    [sheetRows, dateFrom, dateTo, uploadFrom, uploadTo]
+      tracking
+        ? sheetRows
+        : sheetRows.filter(
+            (row) =>
+              vatRegisterInDateRange(row, dateFrom, dateTo) &&
+              vatRegisterInUploadDateRange(row, uploadFrom, uploadTo)
+          ),
+    [sheetRows, dateFrom, dateTo, uploadFrom, uploadTo, tracking]
   );
 
   const inUseRows = useMemo(
@@ -371,14 +402,21 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
     if (!showReceipts && kpi === "missing_receipt") setKpi(null);
   }, [showPayment, showReceipts, kpi]);
 
-  const visible = useMemo(
-    () => filterVatRegisterRows(datedRows, { query, kpi }),
-    [datedRows, query, kpi]
+  const visible = useMemo(() => {
+    if (tracking) {
+      return filterVatDocTrackingRows(datedRows, { kind: trackKind, query });
+    }
+    return filterVatRegisterRows(datedRows, { query, kpi });
+  }, [datedRows, query, kpi, tracking, trackKind]);
+
+  const partyGroups = useMemo(
+    () => (tracking ? groupVatRowsByParty(visible) : []),
+    [tracking, visible]
   );
 
   useEffect(() => {
     setPage(1);
-  }, [dateFrom, dateTo, uploadFrom, uploadTo, selectedSheets, query, kpi]);
+  }, [dateFrom, dateTo, uploadFrom, uploadTo, selectedSheets, query, kpi, trackKind, tracking]);
 
   const totals = useMemo(() => summarizeVatRegisterMoney(visible), [visible]);
   const hasMoreDateFilters = Boolean(dateFrom || dateTo || uploadFrom || uploadTo);
@@ -451,11 +489,19 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 
   function patchRow(lineKey: string, patch: Partial<VatRegisterRow>) {
     setRows((current) =>
-      current.map((row) => (row.line_key === lineKey ? { ...row, ...patch } : row))
+      current.flatMap((row) => {
+        if (row.line_key !== lineKey) return [row];
+        const next = { ...row, ...patch };
+        if (tracking && !vatDocTrackingOutstanding(next)) return [];
+        return [next];
+      })
     );
-    setSelected((current) =>
-      current && current.line_key === lineKey ? { ...current, ...patch } : current
-    );
+    setSelected((current) => {
+      if (!current || current.line_key !== lineKey) return current;
+      const next = { ...current, ...patch };
+      if (tracking && !vatDocTrackingOutstanding(next)) return null;
+      return next;
+    });
   }
 
   async function setAccountingUnused(row: VatRegisterRow, unused: boolean) {
@@ -510,20 +556,22 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
               : "เล่มเดียวกับรายงาน Excel แนบใบกำกับได้ ส่วน TO / TAR และ TAD·CNTAD (ตั้งแต่ 1 พ.ย. 2569) ใช้เอกสารจากระบบ ไม่ต้องอัปโหลด ขาย TD กับซื้อเครดิตแนบใบเสร็จด้วย ติ๊กรายการที่บัญชีไม่ใช้ ยอดรวมจะนับเฉพาะรายการที่ใช้งาน"}
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={downloading || !hasSheetSelection}
-          title={
-            hasSheetSelection
-              ? "ไฟล์เดียวกับรายงานที่ส่งขึ้น Google Drive ตามเดือน สาขา และประเภทที่เลือก"
-              : "เลือกประเภทเอกสารก่อนดาวน์โหลด"
-          }
-          onClick={() => void downloadExcel()}
-        >
-          {downloading ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
-          ดาวน์โหลด Excel
-        </Button>
+        {tracking ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={downloading || !hasSheetSelection}
+            title={
+              hasSheetSelection
+                ? "ไฟล์เดียวกับรายงานที่ส่งขึ้น Google Drive ตามเดือน สาขา และประเภทที่เลือก"
+                : "เลือกประเภทเอกสารก่อนดาวน์โหลด"
+            }
+            onClick={() => void downloadExcel()}
+          >
+            {downloading ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
+            ดาวน์โหลด Excel
+          </Button>
+        )}
       </div>
 
       <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
@@ -547,19 +595,29 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
               options={[
                 ["BOOK", "ตามเดือนเอกสาร"],
                 ["DOC", "ตามเดือนที่ส่งบัญชี"],
+                ["TRACK", "ติดตามเอกสาร"],
               ]}
             />
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-slate-600">
-                {view === "DOC" ? "เดือนเอกสารบัญชี" : "เดือนรายงาน"}
-              </span>
-              <Input
-                type="month"
-                value={month}
-                onChange={(event) => setMonth(event.target.value)}
-                className="w-full"
-              />
-            </label>
+            {tracking ? (
+              <div className="flex flex-col gap-1 text-sm">
+                <span className="text-slate-600">รายการค้าง</span>
+                <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700">
+                  สะสมข้ามเดือน · ใบกำกับจาก 1 พ.ย. 2569 · ใบเสร็จตามวันที่จ่าย
+                </p>
+              </div>
+            ) : (
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-slate-600">
+                  {view === "DOC" ? "เดือนเอกสารบัญชี" : "เดือนรายงาน"}
+                </span>
+                <Input
+                  type="month"
+                  value={month}
+                  onChange={(event) => setMonth(event.target.value)}
+                  className="w-full"
+                />
+              </label>
+            )}
           </div>
 
           <FilterRadio
@@ -582,8 +640,29 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
               placeholder="เลขที่บิล ชื่อคู่ค้า หรือเลขผู้เสียภาษี"
             />
           </label>
+
+          {tracking ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+              <FilterSegmented
+                label="ประเภทค้าง"
+                value={trackKind}
+                onChange={(value) => setTrackKind(value as TrackKindFilter)}
+                options={[
+                  ["ALL", "ทั้งหมด"],
+                  ["invoice", "ค้างใบกำกับ"],
+                  ["receipt", "ค้างใบเสร็จ"],
+                ]}
+              />
+              {readOnly ? null : (
+                <Button type="button" variant="outline" onClick={() => setAddOldOpen(true)}>
+                  เพิ่มเอกสารเก่า
+                </Button>
+              )}
+            </div>
+          ) : null}
         </div>
 
+        {tracking ? null : (
         <div className="border-t border-slate-100 pt-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <button
@@ -674,8 +753,10 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
             </div>
           ) : null}
         </div>
+        )}
       </section>
 
+      {tracking ? null : (
       <section className="rounded-xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
           <button
@@ -742,6 +823,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           </div>
         ) : null}
       </section>
+      )}
 
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
         <SheetButton active={allSheetsSelected} onClick={() => setSelectedSheets("ALL")}>
@@ -781,6 +863,18 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       {saveError ? <p className="text-sm text-red-600">{saveError}</p> : null}
       {downloadError ? <p className="text-sm text-red-600">{downloadError}</p> : null}
 
+      {tracking ? (
+        <TrackingList
+          loading={loading}
+          groups={partyGroups}
+          empty={visible.length === 0}
+          query={query}
+          onSelect={setSelected}
+        />
+      ) : null}
+
+      {tracking ? null : (
+      <>
       <div className="flex flex-col gap-2 md:hidden">
         {loading ? (
           <div className="flex justify-center py-10 text-slate-500">
@@ -1036,6 +1130,8 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           </table>
         </div>
       </div>
+      </>
+      )}
 
       <LineDialog
         row={selected}
@@ -1045,7 +1141,127 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
         onSaved={patchRow}
         onAccountingUnused={(row, unused) => void setAccountingUnused(row, unused)}
       />
+      <AddOldDocDialog
+        open={addOldOpen}
+        branch={branch}
+        side={side}
+        readOnly={readOnly}
+        onClose={() => setAddOldOpen(false)}
+        onWatched={() => {
+          setAddOldOpen(false);
+          void load();
+        }}
+        onOpenLine={(row) => {
+          setAddOldOpen(false);
+          setSelected(row);
+        }}
+      />
     </main>
+  );
+}
+
+function TrackingList({
+  loading,
+  groups,
+  empty,
+  query,
+  onSelect,
+}: {
+  loading: boolean;
+  groups: ReturnType<typeof groupVatRowsByParty>;
+  empty: boolean;
+  query: string;
+  onSelect: (row: VatRegisterRow) => void;
+}) {
+  if (loading) {
+    return (
+      <div className="flex justify-center py-10 text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin" />
+      </div>
+    );
+  }
+  if (empty) {
+    return (
+      <p className="py-10 text-center text-sm text-slate-500">
+        {query.trim()
+          ? "ไม่พบรายการที่ตรงกับคำค้น"
+          : "ไม่มีเอกสารค้างติดตาม — ครบแล้วจะหลุดจากคิวอัตโนมัติ"}
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-slate-600">
+        {groups.length.toLocaleString("th-TH")} คู่ค้า ·{" "}
+        {groups
+          .reduce((sum, group) => sum + group.rows.length, 0)
+          .toLocaleString("th-TH")}{" "}
+        รายการค้าง
+      </p>
+      {groups.map((group) => (
+        <section
+          key={group.partyKey}
+          className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+        >
+          <header className="border-b border-slate-100 bg-slate-50 px-3 py-2">
+            <h2 className="text-sm font-medium text-slate-900">{group.partyName}</h2>
+            <p className="text-xs text-slate-500">
+              {group.rows.length.toLocaleString("th-TH")} รายการ
+            </p>
+          </header>
+          <ul className="divide-y divide-slate-100">
+            {group.rows.map((row) => {
+              const missingInvoice = vatInvoiceOutstanding(row);
+              const missingReceipt = vatReceiptOutstanding(row);
+              return (
+                <li key={row.line_key}>
+                  <button
+                    type="button"
+                    className="flex w-full flex-col gap-1 px-3 py-2.5 text-left hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between"
+                    onClick={() => onSelect(row)}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs text-slate-500">
+                        {row.branch} · {vatSheetLabel(row.sheet)} · {thaiDate(row.bill_date)}
+                        {row.paid_on ? ` · จ่าย ${thaiDate(row.paid_on)}` : ""}
+                      </p>
+                      <BillNumber row={row} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-xs",
+                          missingInvoice
+                            ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+                            : "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"
+                        )}
+                      >
+                        {missingInvoice ? "ค้างใบกำกับ" : "มีใบกำกับ"}
+                      </span>
+                      {vatRequiresReceipt(row.sheet) ? (
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-xs",
+                            missingReceipt
+                              ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
+                              : "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"
+                          )}
+                        >
+                          {missingReceipt ? "ค้างใบเสร็จ" : "มีใบเสร็จ"}
+                        </span>
+                      ) : null}
+                      <span className="text-sm font-medium tabular-nums">
+                        {formatBaht(row.after_vat, true)}
+                      </span>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -1463,6 +1679,8 @@ function LineDialog({
   const [note, setNote] = useState("");
   const [docMonth, setDocMonth] = useState("");
   const [receiptDate, setReceiptDate] = useState("");
+  const [watchInvoice, setWatchInvoice] = useState(false);
+  const [watchReceipt, setWatchReceipt] = useState(false);
   const [beforeVat, setBeforeVat] = useState("");
   const [vatAmount, setVatAmount] = useState("");
   const [afterVat, setAfterVat] = useState("");
@@ -1507,6 +1725,8 @@ function LineDialog({
     setNote(row.note ?? "");
     setDocMonth(row.doc_month ? row.doc_month.slice(0, 7) : "");
     setReceiptDate(row.receipt_date ? row.receipt_date.slice(0, 10) : "");
+    setWatchInvoice(row.watch_invoice === true);
+    setWatchReceipt(row.watch_receipt === true);
     setBeforeVat(String(row.before_vat));
     setVatAmount(String(row.vat));
     setAfterVat(String(row.after_vat));
@@ -1554,6 +1774,49 @@ function LineDialog({
       });
       setMessage("บันทึกแล้ว");
     } catch (err) {
+      setMessage(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveWatch(next: {
+    watchInvoice: boolean;
+    watchReceipt: boolean;
+  }) {
+    if (!row) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/vat/register/${row.line_key}/watch`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branch: row.branch,
+          side: row.side,
+          sheet: row.sheet,
+          billNo: row.bill_no,
+          billDate: row.bill_date,
+          sourceRef: row.source_ref,
+          reportMonth: row.report_month,
+          watchInvoice: next.watchInvoice,
+          watchReceipt: next.watchReceipt,
+        }),
+      });
+      const json = (await res.json()) as {
+        error?: string;
+        watchInvoice?: boolean;
+        watchReceipt?: boolean;
+      };
+      if (!res.ok) throw new Error(json.error || "บันทึกไม่สำเร็จ");
+      onSaved(row.line_key, {
+        watch_invoice: json.watchInvoice ?? next.watchInvoice,
+        watch_receipt: json.watchReceipt ?? next.watchReceipt,
+      });
+      setMessage("อัปเดตการติดตามแล้ว");
+    } catch (err) {
+      setWatchInvoice(row.watch_invoice === true);
+      setWatchReceipt(row.watch_receipt === true);
       setMessage(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
     } finally {
       setBusy(false);
@@ -2055,6 +2318,38 @@ function LineDialog({
                     <span className="text-[11px] text-slate-500">
                       สำหรับติดตามเท่านั้น ไม่กระทบเดือนเอกสาร
                     </span>
+                  </label>
+                ) : null}
+              </div>
+              <div className="grid gap-2 rounded-md border border-slate-200 p-3">
+                <p className="text-sm font-medium text-slate-800">ติดตามเอกสารค้าง</p>
+                <p className="text-[11px] text-slate-500">
+                  ใช้เมื่อต้องการดึงบิลเก่ารอบก่อน 1 พ.ย. 2569 เข้าคิวติดตาม (หรือบังคับติดตามใบเสร็จก่อนจ่าย)
+                </p>
+                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                  <Checkbox
+                    checked={watchInvoice}
+                    disabled={readOnly || busy}
+                    onCheckedChange={(value) => {
+                      const next = value === true;
+                      setWatchInvoice(next);
+                      void saveWatch({ watchInvoice: next, watchReceipt });
+                    }}
+                  />
+                  ติดตามใบกำกับ
+                </label>
+                {vatRequiresReceipt(row.sheet) ? (
+                  <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                    <Checkbox
+                      checked={watchReceipt}
+                      disabled={readOnly || busy}
+                      onCheckedChange={(value) => {
+                        const next = value === true;
+                        setWatchReceipt(next);
+                        void saveWatch({ watchInvoice, watchReceipt: next });
+                      }}
+                    />
+                    ติดตามใบเสร็จ
                   </label>
                 ) : null}
               </div>
@@ -2680,5 +2975,202 @@ function FileGroup({
       )}
 
     </section>
+  );
+}
+
+function AddOldDocDialog({
+  open,
+  branch,
+  side,
+  readOnly,
+  onClose,
+  onWatched,
+  onOpenLine,
+}: {
+  open: boolean;
+  branch: BranchFilter;
+  side: SideFilter;
+  readOnly: boolean;
+  onClose: () => void;
+  onWatched: () => void;
+  onOpenLine: (row: VatRegisterRow) => void;
+}) {
+  const [month, setMonth] = useState(() => {
+    const [y, m] = VAT_DOC_TRACK_FROM.split("-").map(Number);
+    const prev = new Date(Date.UTC(y, m - 2, 1));
+    return `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
+  const [query, setQuery] = useState("");
+  const [rows, setRows] = useState<VatRegisterRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    const params = new URLSearchParams({ month });
+    if (branch !== "ALL") params.set("branch", branch);
+    if (side !== "ALL") params.set("side", side);
+    void fetch(`/api/vat/register?${params.toString()}`)
+      .then(async (res) => {
+        const json = (await res.json().catch(() => null)) as {
+          rows?: VatRegisterRow[];
+          error?: string;
+        } | null;
+        if (!res.ok || !json) {
+          throw new Error(json?.error || "โหลดไม่สำเร็จ");
+        }
+        if (!cancelled) setRows(json.rows ?? []);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setRows([]);
+          setError(err instanceof Error ? err.message : "โหลดไม่สำเร็จ");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, month, branch, side]);
+
+  const candidates = useMemo(() => {
+    return rows
+      .filter((row) => !vatDocTrackingOutstanding(row))
+      .filter((row) => vatRegisterMatchesQuery(row, query))
+      .filter(
+        (row) =>
+          vatInvoiceCount(row) === 0 ||
+          (vatRequiresReceipt(row.sheet) && row.receipt_count === 0)
+      )
+      .sort(compareVatRegisterRows)
+      .slice(0, 80);
+  }, [rows, query]);
+
+  async function watchRow(row: VatRegisterRow, kind: "invoice" | "receipt" | "both") {
+    if (readOnly) return;
+    setBusyKey(row.line_key);
+    setError(null);
+    try {
+      const watchInvoice = kind === "invoice" || kind === "both";
+      const watchReceipt =
+        (kind === "receipt" || kind === "both") && vatRequiresReceipt(row.sheet);
+      const res = await fetch(`/api/vat/register/${row.line_key}/watch`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          branch: row.branch,
+          side: row.side,
+          sheet: row.sheet,
+          billNo: row.bill_no,
+          billDate: row.bill_date,
+          sourceRef: row.source_ref,
+          reportMonth: row.report_month,
+          watchInvoice: watchInvoice || row.watch_invoice === true,
+          watchReceipt: watchReceipt || row.watch_receipt === true,
+        }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "บันทึกไม่สำเร็จ");
+      onWatched();
+      onOpenLine({
+        ...row,
+        watch_invoice: watchInvoice || row.watch_invoice === true,
+        watch_receipt: watchReceipt || row.watch_receipt === true,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
+      <DialogContent className="max-h-[min(92dvh,720px)] max-w-2xl overflow-hidden p-0">
+        <DialogHeader className="border-b px-4 py-3 pr-12 text-left">
+          <DialogTitle>เพิ่มเอกสารเก่าเข้าติดตาม</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3 px-4 py-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid gap-1 text-sm">
+              <span className="text-slate-600">เดือนบิล</span>
+              <Input
+                type="month"
+                value={month}
+                onChange={(event) => setMonth(event.target.value)}
+              />
+            </label>
+            <label className="grid gap-1 text-sm">
+              <span className="text-slate-600">ค้นหา</span>
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="เลขที่บิล หรือชื่อคู่ค้า"
+              />
+            </label>
+          </div>
+          <p className="text-xs text-slate-500">
+            เลือกบิลที่ยังไม่อยู่ในคิวอัตโนมัติ แล้วติดตามใบกำกับ / ใบเสร็จ — ใช้ระบบแนบเดิม
+          </p>
+          {error ? <p className="text-sm text-red-600">{error}</p> : null}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto border-t px-2 pb-3">
+          {loading ? (
+            <div className="flex justify-center py-10 text-slate-500">
+              <Loader2 className="h-5 w-5 animate-spin" />
+            </div>
+          ) : candidates.length === 0 ? (
+            <p className="py-8 text-center text-sm text-slate-500">ไม่พบรายการที่ต้องติดตามเพิ่ม</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {candidates.map((row) => (
+                <li
+                  key={row.line_key}
+                  className="flex flex-col gap-2 px-2 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs text-slate-500">
+                      {thaiDate(row.bill_date)} · {vatSheetLabel(row.sheet)} ·{" "}
+                      {row.party_name || "—"}
+                    </p>
+                    <BillNumber row={row} />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {vatInvoiceCount(row) === 0 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={readOnly || busyKey === row.line_key}
+                        onClick={() => void watchRow(row, "invoice")}
+                      >
+                        ติดตามใบกำกับ
+                      </Button>
+                    ) : null}
+                    {vatRequiresReceipt(row.sheet) && row.receipt_count === 0 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={readOnly || busyKey === row.line_key}
+                        onClick={() => void watchRow(row, "receipt")}
+                      >
+                        ติดตามใบเสร็จ
+                      </Button>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

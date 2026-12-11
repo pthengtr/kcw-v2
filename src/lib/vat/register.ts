@@ -212,6 +212,16 @@ export type VatRegisterRow = {
   receipt_date?: string | null;
   invoice_count: number;
   receipt_count: number;
+  /**
+   * Opt-in: keep chasing an invoice even when bill_date is before the
+   * auto-tracking cutoff (เอกสารเก่าที่ค้างจริง).
+   */
+  watch_invoice?: boolean;
+  /**
+   * Opt-in: keep chasing a receipt even when unpaid / paid before the
+   * cutoff (or sheet would not auto-queue).
+   */
+  watch_receipt?: boolean;
   /** Images already attached on the expense bill (expense rows only). */
   expense_image_count?: number;
   /**
@@ -562,6 +572,128 @@ export function vatDocumentsComplete(row: {
   if (vatInvoiceCount(row) === 0) return false;
   if (!vatRequiresReceipt(row.sheet)) return true;
   return row.receipt_count > 0;
+}
+
+/**
+ * Auto document-tracking starts here (1 พ.ย. 2569). Pre-cutoff bills stay out
+ * of the queue unless staff set watch_invoice / watch_receipt.
+ */
+export const VAT_DOC_TRACK_FROM = "2026-11-01";
+
+/**
+ * How far back the outstanding API looks for bills paid on/after the cutoff
+ * (credit terms can span months before Nov).
+ */
+export const VAT_DOC_TRACK_RECEIPT_LOOKBACK = "2026-01-01";
+
+type VatDocTrackRow = Pick<
+  VatRegisterRow,
+  | "bill_date"
+  | "sheet"
+  | "invoice_count"
+  | "receipt_count"
+  | "paid_status"
+  | "paid_on"
+  | "watch_invoice"
+  | "watch_receipt"
+  | "accounting_unused"
+  | "expense_image_count"
+  | "expense_images_as_invoice"
+  | "expense_invoice_image_count"
+  | "full_invoice_docno"
+  | "source"
+>;
+
+/** True when this line still needs an invoice in the tracking queue. */
+export function vatInvoiceOutstanding(
+  row: VatDocTrackRow,
+  cutoff: string = VAT_DOC_TRACK_FROM
+): boolean {
+  if (row.accounting_unused) return false;
+  if (row.source === "to_bill" || row.full_invoice_docno) return false;
+  if (vatInvoiceCount(row) > 0) return false;
+  if (row.watch_invoice) return true;
+  return row.bill_date.slice(0, 10) >= cutoff;
+}
+
+/**
+ * True when this line still needs a receipt in the tracking queue.
+ * Auto: sheet requires receipt, paid, paid_on >= cutoff.
+ * Opt-in: watch_receipt (even if unpaid / paid earlier).
+ */
+export function vatReceiptOutstanding(
+  row: VatDocTrackRow,
+  cutoff: string = VAT_DOC_TRACK_FROM
+): boolean {
+  if (row.accounting_unused) return false;
+  if (!vatRequiresReceipt(row.sheet)) return false;
+  if (row.receipt_count > 0) return false;
+  if (row.watch_receipt) return true;
+  if (row.paid_status !== "paid") return false;
+  const paidOn = row.paid_on?.slice(0, 10) ?? "";
+  return paidOn !== "" && paidOn >= cutoff;
+}
+
+export function vatDocTrackingOutstanding(
+  row: VatDocTrackRow,
+  cutoff: string = VAT_DOC_TRACK_FROM
+): boolean {
+  return vatInvoiceOutstanding(row, cutoff) || vatReceiptOutstanding(row, cutoff);
+}
+
+export type VatDocTrackKind = "invoice" | "receipt";
+
+export function filterVatDocTrackingRows(
+  rows: readonly VatRegisterRow[],
+  input: {
+    kind?: VatDocTrackKind | "ALL";
+    query?: string;
+    cutoff?: string;
+  } = {}
+): VatRegisterRow[] {
+  const cutoff = input.cutoff ?? VAT_DOC_TRACK_FROM;
+  const kind = input.kind ?? "ALL";
+  const query = input.query ?? "";
+  return rows.filter((row) => {
+    if (!vatRegisterMatchesQuery(row, query)) return false;
+    const missingInvoice = vatInvoiceOutstanding(row, cutoff);
+    const missingReceipt = vatReceiptOutstanding(row, cutoff);
+    if (kind === "invoice") return missingInvoice;
+    if (kind === "receipt") return missingReceipt;
+    return missingInvoice || missingReceipt;
+  });
+}
+
+export type VatPartyGroup = {
+  partyKey: string;
+  partyName: string;
+  rows: VatRegisterRow[];
+};
+
+/** Group outstanding lines by counterparty for the tracking tab. */
+export function groupVatRowsByParty(
+  rows: readonly VatRegisterRow[]
+): VatPartyGroup[] {
+  const groups = new Map<string, VatPartyGroup>();
+  for (const row of rows) {
+    const name = row.party_name?.trim() || "ไม่ระบุคู่ค้า";
+    const code = row.party_code?.trim() || "";
+    const partyKey = `${code}|${name}`.toLowerCase();
+    const existing = groups.get(partyKey);
+    if (existing) {
+      existing.rows.push(row);
+    } else {
+      groups.set(partyKey, { partyKey, partyName: name, rows: [row] });
+    }
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      rows: [...group.rows].sort(compareVatRegisterRows),
+    }))
+    .sort((a, b) =>
+      a.partyName.localeCompare(b.partyName, "th", { sensitivity: "base" })
+    );
 }
 
 export type VatRegisterKpiKey =
