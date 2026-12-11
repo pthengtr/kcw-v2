@@ -1,2 +1,0 @@
-9c7cac7df46df5852a3e90b285007eac45737195 2cce8e261757c73427bb4586d956c372855d0023 Pannawit <pannawit@example.com> 1796545861 +0700	commit: fix(expense): show cancelled PV numbers on voucher list with ยกเลิก status
-0800cb67261d33196db405a698b2505fdba831fd 60ad1066a32ba8e37ebc35f0dad3c368aae0dad4 Pannawit <pannawit@example.com> 1796912311 +0700	commit: fix(vat-register): default bill-date filters empty and independent of doc month

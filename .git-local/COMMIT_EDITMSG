@@ -1,3 +1,0 @@
-fix(vat-register): default bill-date filters empty and independent of doc month
-
-Leave จาก/ถึงวันที่บิล blank by default, stop auto-filling when the accounting month changes, and rename the labels so screen and Excel both follow the same optional bill-date window.

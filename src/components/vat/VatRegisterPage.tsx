@@ -2015,7 +2015,9 @@ function LineDialog({
                     </label>
                   </div>
                   {row.paid_from_reminder ? (
-                    <p className="text-sm text-slate-600">สถานะจ่ายมาจากใบวางบิลที่จ่ายแล้ว</p>
+                    <p className="text-sm text-slate-600">
+                      สถานะจ่ายมาจากใบวางบิล / PVMAS ที่จ่ายแล้ว
+                    </p>
                   ) : null}
                 </>
               ) : null}
