@@ -1,1 +1,3 @@
-chore: remove accidentally committed .git-local objects
+fix(vat): show document-tracking invoice/receipt/manual counts
+
+Make the ติดตามเอกสาร queue breakdown visible (and verified against HQ live data) so staff can see invoice vs receipt vs opt-in watch rows without guessing.

@@ -46,6 +46,8 @@ import {
   vatSheetSelectionHasAny,
   vatSheetSelectionIsAll,
   vatTracksPayment,
+  summarizeVatDocTracking,
+  vatDocTrackingManualOnly,
   vatUploadDocMonth,
   splitInclusiveVat,
   VAT_DOC_TRACK_FROM,
@@ -658,6 +660,56 @@ describe("vat document tracking queue", () => {
       "b",
     ]);
     expect(VAT_DOC_TRACK_FROM).toBe("2026-11-01");
+  });
+
+  it("summarizes invoice / receipt / manual buckets without double-counting total", () => {
+    const rows: VatRegisterRow[] = [
+      {
+        ...minimalTrackRow("both", "Acme", "2026-11-02", "เครดิต"),
+        invoice_count: 0,
+        receipt_count: 0,
+        paid_status: "paid",
+        paid_on: "2026-11-10",
+      },
+      {
+        ...minimalTrackRow("inv", "Acme", "2026-11-03", "สด"),
+        invoice_count: 0,
+      },
+      {
+        ...minimalTrackRow("rec", "Beta", "2026-09-01", "เครดิต"),
+        invoice_count: 1,
+        receipt_count: 0,
+        paid_status: "paid",
+        paid_on: "2026-11-05",
+      },
+      {
+        ...minimalTrackRow("old", "Gamma", "2026-08-01", "สด"),
+        invoice_count: 0,
+        watch_invoice: true,
+      },
+      {
+        ...minimalTrackRow("done", "Delta", "2026-11-04", "สด"),
+        invoice_count: 1,
+      },
+    ];
+    expect(summarizeVatDocTracking(rows)).toEqual({
+      total: 4,
+      missingInvoice: 3,
+      missingReceipt: 2,
+      invoiceOnly: 2,
+      receiptOnly: 1,
+      both: 1,
+      manualOnly: 1,
+    });
+    expect(vatDocTrackingManualOnly(rows[3]!)).toBe(true);
+    expect(vatDocTrackingManualOnly(rows[0]!)).toBe(false);
+    // Pre-cutoff unpaid invoice without watch must not enter the queue.
+    expect(
+      vatInvoiceOutstanding({
+        ...minimalTrackRow("pre", "X", "2026-10-31", "สด"),
+        invoice_count: 0,
+      })
+    ).toBe(false);
   });
 });
 

@@ -1,2 +1,7 @@
 b6b50ce6b4f8c57cbb8d582ef80504d2d7ea83e1 38cfaed9932d28502a6df75b792e89dc3494d802 pthengtr <pthengtr@gmail.com> 1796962853 +0700	commit: fix(vat): load document tracking by month to avoid PostgREST timeout
 38cfaed9932d28502a6df75b792e89dc3494d802 0b154b170fdf1cf541cfca5b919e95e8d42622fc pthengtr <pthengtr@gmail.com> 1796962871 +0700	commit: chore: remove accidentally committed .git-local objects
+0b154b170fdf1cf541cfca5b919e95e8d42622fc 0b154b170fdf1cf541cfca5b919e95e8d42622fc pthengtr <pthengtr@gmail.com> 1796963669 +0700
+0b154b170fdf1cf541cfca5b919e95e8d42622fc 51a3ca2011e89df858706b3cfe264d1b5d9ef6cb pthengtr <pthengtr@gmail.com> 1796963669 +0700	commit: fix(vat): show document-tracking invoice/receipt/manual counts
+51a3ca2011e89df858706b3cfe264d1b5d9ef6cb 9d39868d991b94213479f592040b124a4455dbfb pthengtr <pthengtr@gmail.com> 1796963674 +0700
+9d39868d991b94213479f592040b124a4455dbfb 9d39868d991b94213479f592040b124a4455dbfb pthengtr <pthengtr@gmail.com> 1796963675 +0700	reset: moving to HEAD
+9d39868d991b94213479f592040b124a4455dbfb 49c383f5b82d1232b2910125d6a7d85f6348373a pthengtr <pthengtr@gmail.com> 1796963675 +0700	commit: fix(vat): show document-tracking invoice/receipt/manual counts

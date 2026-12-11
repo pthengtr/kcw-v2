@@ -670,7 +670,76 @@ export function vatDocTrackingOutstanding(
   return vatInvoiceOutstanding(row, cutoff) || vatReceiptOutstanding(row, cutoff);
 }
 
+/**
+ * True when the line is in the queue only because staff opted in via
+ * watch_invoice / watch_receipt (not the Nov-2569 auto rules).
+ */
+export function vatDocTrackingManualOnly(
+  row: VatDocTrackRow,
+  cutoff: string = VAT_DOC_TRACK_FROM
+): boolean {
+  if (!vatDocTrackingOutstanding(row, cutoff)) return false;
+  const autoInvoice = vatInvoiceOutstanding(
+    { ...row, watch_invoice: false },
+    cutoff
+  );
+  const autoReceipt = vatReceiptOutstanding(
+    { ...row, watch_receipt: false },
+    cutoff
+  );
+  return !autoInvoice && !autoReceipt;
+}
+
 export type VatDocTrackKind = "invoice" | "receipt";
+
+export type VatDocTrackingSummary = {
+  /** Distinct outstanding lines (invoice and/or receipt). */
+  total: number;
+  /** Lines still missing an invoice (may also miss a receipt). */
+  missingInvoice: number;
+  /** Lines still missing a receipt (may also miss an invoice). */
+  missingReceipt: number;
+  invoiceOnly: number;
+  receiptOnly: number;
+  both: number;
+  /** Opt-in watch rows that would not auto-queue. */
+  manualOnly: number;
+};
+
+/** Split the tracking queue into invoice / receipt / manual buckets. */
+export function summarizeVatDocTracking(
+  rows: readonly VatDocTrackRow[],
+  cutoff: string = VAT_DOC_TRACK_FROM
+): VatDocTrackingSummary {
+  let total = 0;
+  let missingInvoice = 0;
+  let missingReceipt = 0;
+  let invoiceOnly = 0;
+  let receiptOnly = 0;
+  let both = 0;
+  let manualOnly = 0;
+  for (const row of rows) {
+    const mi = vatInvoiceOutstanding(row, cutoff);
+    const mr = vatReceiptOutstanding(row, cutoff);
+    if (!mi && !mr) continue;
+    total += 1;
+    if (mi) missingInvoice += 1;
+    if (mr) missingReceipt += 1;
+    if (mi && mr) both += 1;
+    else if (mi) invoiceOnly += 1;
+    else receiptOnly += 1;
+    if (vatDocTrackingManualOnly(row, cutoff)) manualOnly += 1;
+  }
+  return {
+    total,
+    missingInvoice,
+    missingReceipt,
+    invoiceOnly,
+    receiptOnly,
+    both,
+    manualOnly,
+  };
+}
 
 export function filterVatDocTrackingRows(
   rows: readonly VatRegisterRow[],
