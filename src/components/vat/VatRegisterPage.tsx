@@ -105,6 +105,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -245,6 +246,8 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const [view, setView] = useState<ViewFilter>("BOOK");
   const [selectedSheets, setSelectedSheets] = useState<VatSheetSelection>("ALL");
   const [kpiOpen, setKpiOpen] = useState(true);
+  /** Date-range filters stay collapsed unless the user opens them. */
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [kpi, setKpi] = useState<VatRegisterKpiKey | null>(null);
   const [rows, setRows] = useState<VatRegisterRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -378,6 +381,11 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   }, [dateFrom, dateTo, uploadFrom, uploadTo, selectedSheets, query, kpi]);
 
   const totals = useMemo(() => summarizeVatRegisterMoney(visible), [visible]);
+  const hasMoreDateFilters = Boolean(dateFrom || dateTo || uploadFrom || uploadTo);
+  const moreDateFilterSummary = useMemo(
+    () => describeMoreDateFilters({ dateFrom, dateTo, uploadFrom, uploadTo }),
+    [dateFrom, dateTo, uploadFrom, uploadTo]
+  );
   const pageCount = useMemo(
     () => Math.max(1, Math.ceil(visible.length / PAGE_SIZE)),
     [visible]
@@ -518,88 +526,155 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">
-            {view === "DOC" ? "เดือนเอกสารบัญชี" : "เดือนเล่มภาษี"}
-          </span>
-          <Input
-            type="month"
-            value={month}
-            onChange={(event) => setMonth(event.target.value)}
-            className="w-full"
+      <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+        <div className="flex flex-col gap-3">
+          <FilterSegmented
+            label="ประเภทภาษี"
+            value={side}
+            onChange={(value) => setSide(value as SideFilter)}
+            options={[
+              ["ALL", "ทั้งหมด"],
+              ["sales", "ภาษีขาย"],
+              ["purchase", "ภาษีซื้อ"],
+            ]}
           />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">วันที่บิลตั้งแต่</span>
-          <Input
-            type="date"
-            value={dateFrom}
-            max={dateTo || undefined}
-            onChange={(event) => setDateFrom(event.target.value)}
-            className="w-full"
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FilterSelect
+              label="มุมมองรายงาน"
+              value={view}
+              onChange={(value) => setView(value as ViewFilter)}
+              options={[
+                ["BOOK", "ตามเดือนเอกสาร"],
+                ["DOC", "ตามเดือนที่ส่งบัญชี"],
+              ]}
+            />
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-slate-600">
+                {view === "DOC" ? "เดือนเอกสารบัญชี" : "เดือนรายงาน"}
+              </span>
+              <Input
+                type="month"
+                value={month}
+                onChange={(event) => setMonth(event.target.value)}
+                className="w-full"
+              />
+            </label>
+          </div>
+
+          <FilterRadio
+            name="branch"
+            label="สาขา"
+            value={branch}
+            onChange={(value) => setBranch(value as BranchFilter)}
+            options={[
+              ["ALL", "ทั้งหมด"],
+              ["HQ", "สำนักงานใหญ่"],
+              ["SYP", "สาขา 00003"],
+            ]}
           />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">วันที่บิลถึง</span>
-          <Input
-            type="date"
-            value={dateTo}
-            min={dateFrom || undefined}
-            onChange={(event) => setDateTo(event.target.value)}
-            className="w-full"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">อัปโหลดจากวันที่</span>
-          <Input
-            type="date"
-            value={uploadFrom}
-            max={uploadTo || undefined}
-            onChange={(event) => setUploadFrom(event.target.value)}
-            className="w-full"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-slate-600">อัปโหลดถึงวันที่</span>
-          <Input
-            type="date"
-            value={uploadTo}
-            min={uploadFrom || undefined}
-            onChange={(event) => setUploadTo(event.target.value)}
-            className="w-full"
-          />
-        </label>
-        <FilterSelect
-          label="สาขา"
-          value={branch}
-          onChange={(value) => setBranch(value as BranchFilter)}
-          options={[
-            ["ALL", "ทั้งหมด"],
-            ["HQ", "สำนักงานใหญ่"],
-            ["SYP", "สาขา"],
-          ]}
-        />
-        <FilterSelect
-          label="ประเภท"
-          value={side}
-          onChange={(value) => setSide(value as SideFilter)}
-          options={[
-            ["ALL", "ทั้งหมด"],
-            ["sales", "ภาษีขาย"],
-            ["purchase", "ภาษีซื้อ"],
-          ]}
-        />
-        <FilterSelect
-          label="มุมมอง"
-          value={view}
-          onChange={(value) => setView(value as ViewFilter)}
-          options={[
-            ["BOOK", "ตามเดือนเอกสาร"],
-            ["DOC", "ตามเดือนที่ส่งบัญชี"],
-          ]}
-        />
-      </div>
+
+          <label className="flex max-w-xl flex-col gap-1 text-sm">
+            <span className="text-slate-600">ค้นหาบิล</span>
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="เลขที่บิล ชื่อคู่ค้า หรือเลขผู้เสียภาษี"
+            />
+          </label>
+        </div>
+
+        <div className="border-t border-slate-100 pt-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-sm font-medium text-slate-900"
+              aria-expanded={moreFiltersOpen}
+              onClick={() => setMoreFiltersOpen((open) => !open)}
+            >
+              ตัวกรองเพิ่มเติม
+              <ChevronDown
+                className={cn(
+                  "h-4 w-4 text-slate-500 transition-transform",
+                  moreFiltersOpen && "rotate-180"
+                )}
+              />
+            </button>
+            {hasMoreDateFilters ? (
+              <span className="inline-flex flex-wrap items-center gap-2 text-xs text-amber-800">
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 ring-1 ring-amber-200">
+                  กำลังกรองวันที่
+                </span>
+                <span className="text-slate-600">{moreDateFilterSummary}</span>
+                <button
+                  type="button"
+                  className="font-medium text-slate-700 underline-offset-2 hover:underline"
+                  onClick={() => {
+                    setDateFrom("");
+                    setDateTo("");
+                    setUploadFrom("");
+                    setUploadTo("");
+                  }}
+                >
+                  ล้าง
+                </button>
+              </span>
+            ) : null}
+          </div>
+          {moreFiltersOpen ? (
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <fieldset className="grid grid-cols-1 gap-3 rounded-lg border border-slate-100 bg-slate-50/60 p-3 sm:col-span-2 sm:grid-cols-2">
+                <legend className="px-1 text-xs font-medium text-slate-600">วันที่บิล</legend>
+                <label className="flex flex-col gap-1 text-sm">
+                  <span className="text-slate-600">จาก</span>
+                  <Input
+                    type="date"
+                    value={dateFrom}
+                    max={dateTo || undefined}
+                    onChange={(event) => setDateFrom(event.target.value)}
+                    className="w-full bg-white"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-sm">
+                  <span className="text-slate-600">ถึง</span>
+                  <Input
+                    type="date"
+                    value={dateTo}
+                    min={dateFrom || undefined}
+                    onChange={(event) => setDateTo(event.target.value)}
+                    className="w-full bg-white"
+                  />
+                </label>
+              </fieldset>
+              <fieldset className="grid grid-cols-1 gap-3 rounded-lg border border-slate-100 bg-slate-50/60 p-3 sm:col-span-2 sm:grid-cols-2">
+                <legend className="px-1 text-xs font-medium text-slate-600">
+                  วันที่อัปโหลด
+                </legend>
+                <label className="flex flex-col gap-1 text-sm">
+                  <span className="text-slate-600">จาก</span>
+                  <Input
+                    type="date"
+                    value={uploadFrom}
+                    max={uploadTo || undefined}
+                    onChange={(event) => setUploadFrom(event.target.value)}
+                    className="w-full bg-white"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-sm">
+                  <span className="text-slate-600">ถึง</span>
+                  <Input
+                    type="date"
+                    value={uploadTo}
+                    min={uploadFrom || undefined}
+                    onChange={(event) => setUploadTo(event.target.value)}
+                    className="w-full bg-white"
+                  />
+                </label>
+              </fieldset>
+            </div>
+          ) : null}
+        </div>
+      </section>
 
       <section className="rounded-xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
@@ -701,15 +776,6 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           ล้างการเลือก
         </SheetButton>
       </div>
-
-      <label className="flex max-w-md flex-col gap-1 text-sm">
-        <span className="text-slate-600">ค้นหาบิล</span>
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="เลขที่บิล ชื่อคู่ค้า หรือเลขผู้เสียภาษี"
-        />
-      </label>
 
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
       {saveError ? <p className="text-sm text-red-600">{saveError}</p> : null}
@@ -1173,6 +1239,111 @@ function FilterSelect({
       </Select>
     </label>
   );
+}
+
+function FilterSegmented({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: [string, string][];
+}) {
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <span className="text-slate-600">{label}</span>
+      <div
+        role="group"
+        aria-label={label}
+        className="flex w-full max-w-md rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+      >
+        {options.map(([id, text]) => {
+          const active = value === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(id)}
+              className={cn(
+                "min-w-0 flex-1 rounded-md px-2 py-1.5 text-center text-sm font-medium transition-colors",
+                active
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "text-slate-600 hover:bg-white hover:text-slate-900"
+              )}
+            >
+              {text}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function FilterRadio({
+  name,
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  name: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: [string, string][];
+}) {
+  return (
+    <fieldset className="flex flex-col gap-2 text-sm">
+      <legend className="text-slate-600">{label}</legend>
+      <RadioGroup
+        value={value}
+        onValueChange={onChange}
+        className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-2"
+      >
+        {options.map(([id, text]) => {
+          const inputId = `vat-filter-${name}-${id}`;
+          return (
+            <label
+              key={id}
+              htmlFor={inputId}
+              className="inline-flex cursor-pointer items-center gap-2 text-slate-800"
+            >
+              <RadioGroupItem value={id} id={inputId} />
+              <span>{text}</span>
+            </label>
+          );
+        })}
+      </RadioGroup>
+    </fieldset>
+  );
+}
+
+function describeMoreDateFilters(input: {
+  dateFrom: string;
+  dateTo: string;
+  uploadFrom: string;
+  uploadTo: string;
+}): string {
+  const parts: string[] = [];
+  if (input.dateFrom || input.dateTo) {
+    parts.push(`วันที่บิล ${formatOptionalDateRange(input.dateFrom, input.dateTo)}`);
+  }
+  if (input.uploadFrom || input.uploadTo) {
+    parts.push(`อัปโหลด ${formatOptionalDateRange(input.uploadFrom, input.uploadTo)}`);
+  }
+  return parts.join(" · ");
+}
+
+function formatOptionalDateRange(from: string, to: string): string {
+  if (from && to) return `${thaiDate(from)} – ${thaiDate(to)}`;
+  if (from) return `ตั้งแต่ ${thaiDate(from)}`;
+  if (to) return `ถึง ${thaiDate(to)}`;
+  return "";
 }
 
 function ColumnPicker({
