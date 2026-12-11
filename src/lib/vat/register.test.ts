@@ -24,6 +24,7 @@ import {
   vatLineKey,
   vatDocumentsComplete,
   vatDocTrackingOutstanding,
+  vatDocTrackingMonthWindows,
   vatInvoiceCount,
   vatInvoiceLabel,
   vatInvoiceOutstanding,
@@ -613,6 +614,18 @@ describe("vat document tracking queue", () => {
         paid_on: "2026-11-02",
       })
     ).toBe(false);
+  });
+
+  it("splits tracking lookback into month-sized RPC windows", () => {
+    expect(vatDocTrackingMonthWindows("2026-01-01", "2026-03-15")).toEqual([
+      { from: "2026-01-01", to: "2026-01-31" },
+      { from: "2026-02-01", to: "2026-02-28" },
+      { from: "2026-03-01", to: "2026-03-15" },
+    ]);
+    expect(vatDocTrackingMonthWindows("2026-11-01", "2026-11-01")).toEqual([
+      { from: "2026-11-01", to: "2026-11-01" },
+    ]);
+    expect(vatDocTrackingMonthWindows("2026-12-01", "2026-11-01")).toEqual([]);
   });
 
   it("groups outstanding rows by party and filters by kind", () => {

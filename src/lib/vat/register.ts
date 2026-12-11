@@ -586,6 +586,35 @@ export const VAT_DOC_TRACK_FROM = "2026-11-01";
  */
 export const VAT_DOC_TRACK_RECEIPT_LOOKBACK = "2026-01-01";
 
+/**
+ * Split an inclusive date range into calendar-month windows.
+ * One wide `fn_vat_register_json` call (e.g. Jan→today) hits PostgREST's
+ * ~8s statement timeout; month-sized windows stay under ~2s each.
+ */
+export function vatDocTrackingMonthWindows(
+  from: string,
+  to: string
+): Array<{ from: string; to: string }> {
+  const start = from.slice(0, 10);
+  const end = to.slice(0, 10);
+  if (!start || !end || start > end) return [];
+
+  const windows: Array<{ from: string; to: string }> = [];
+  let cursor = monthStartIso(start.slice(0, 7));
+  while (cursor <= end) {
+    const monthEnd = monthEndIso(cursor);
+    const winFrom = cursor < start ? start : cursor;
+    const winTo = monthEnd < end ? monthEnd : end;
+    windows.push({ from: winFrom, to: winTo });
+    const [year, month] = cursor.slice(0, 7).split("-").map(Number);
+    cursor =
+      month === 12
+        ? `${year + 1}-01-01`
+        : `${year}-${String(month + 1).padStart(2, "0")}-01`;
+  }
+  return windows;
+}
+
 type VatDocTrackRow = Pick<
   VatRegisterRow,
   | "bill_date"
