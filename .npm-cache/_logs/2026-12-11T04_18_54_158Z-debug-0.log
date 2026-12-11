@@ -1,0 +1,346 @@
+0 verbose cli /home/hqadmin/.local/node/bin/node /home/hqadmin/.local/node/lib/node_modules/npm/bin/npm-cli.js
+1 info using npm@10.9.4
+2 info using node@v22.21.1
+3 silly config load:file:/home/hqadmin/.local/node/lib/node_modules/npm/npmrc
+4 silly config load:file:/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npmrc
+5 silly config load:file:/home/hqadmin/.npmrc
+6 silly config load:file:/home/hqadmin/.local/node/etc/npmrc
+7 verbose title npm exec tsx --eval 
+7 verbose title import { createAdminClient } from "./src/lib/supabase/admin.ts";
+7 verbose title import { fetchVatDocTrackingOutstanding } from "./src/lib/vat/register-queries.ts";
+7 verbose title import { vatInvoiceOutstanding, vatReceiptOutstanding } from "./src/lib/vat/register.ts";
+7 verbose title
+7 verbose title async function run(branch: "HQ" | "SYP" | null) {
+7 verbose title   const t0 = Date.now();
+7 verbose title   const rows = await fetchVatDocTrackingOutstanding(createAdminClient(), { branch, side: null });
+7 verbose title   const missInv = rows.filter((r) => vatInvoiceOutstanding(r)).length;
+7 verbose title   const missRcp = rows.filter((r) => vatReceiptOutstanding(r)).length;
+7 verbose title   const preCutoffRcp = rows.filter((r) => vatReceiptOutstanding(r) && r.bill_date < "2026-11-01").length;
+7 verbose title   console.log(JSON.stringify({
+7 verbose title     branch: branch ?? "ALL",
+7 verbose title     elapsed_ms: Date.now() - t0,
+7 verbose title     outstanding: rows.length,
+7 verbose title     missing_invoice: missInv,
+7 verbose title     missing_receipt: missRcp,
+7 verbose title     pre_cutoff_receipt: preCutoffRcp,
+7 verbose title     by_branch: Object.fromEntries(
+7 verbose title       ["HQ","SYP"].map((b) => [b, rows.filter((r) => r.branch === b).length])
+7 verbose title     ),
+7 verbose title     sample: rows.slice(0, 5).map((r) => ({
+7 verbose title       branch: r.branch, side: r.side, sheet: r.sheet, bill_no: r.bill_no,
+7 verbose title       bill_date: r.bill_date, paid_on: r.paid_on,
+7 verbose title       inv: r.invoice_count, rcp: r.receipt_count,
+7 verbose title       missInv: vatInvoiceOutstanding(r), missRcp: vatReceiptOutstanding(r),
+7 verbose title     })),
+7 verbose title   }, null, 2));
+7 verbose title }
+7 verbose title
+7 verbose title await run("HQ");
+7 verbose title await run("SYP");
+7 verbose title await run(null);
+8 verbose argv "exec" "--yes" "--" "tsx" "--eval" "\nimport { createAdminClient } from \"./src/lib/supabase/admin.ts\";\nimport { fetchVatDocTrackingOutstanding } from \"./src/lib/vat/register-queries.ts\";\nimport { vatInvoiceOutstanding, vatReceiptOutstanding } from \"./src/lib/vat/register.ts\";\n\nasync function run(branch: \"HQ\" | \"SYP\" | null) {\n  const t0 = Date.now();\n  const rows = await fetchVatDocTrackingOutstanding(createAdminClient(), { branch, side: null });\n  const missInv = rows.filter((r) => vatInvoiceOutstanding(r)).length;\n  const missRcp = rows.filter((r) => vatReceiptOutstanding(r)).length;\n  const preCutoffRcp = rows.filter((r) => vatReceiptOutstanding(r) && r.bill_date < \"2026-11-01\").length;\n  console.log(JSON.stringify({\n    branch: branch ?? \"ALL\",\n    elapsed_ms: Date.now() - t0,\n    outstanding: rows.length,\n    missing_invoice: missInv,\n    missing_receipt: missRcp,\n    pre_cutoff_receipt: preCutoffRcp,\n    by_branch: Object.fromEntries(\n      [\"HQ\",\"SYP\"].map((b) => [b, rows.filter((r) => r.branch === b).length])\n    ),\n    sample: rows.slice(0, 5).map((r) => ({\n      branch: r.branch, side: r.side, sheet: r.sheet, bill_no: r.bill_no,\n      bill_date: r.bill_date, paid_on: r.paid_on,\n      inv: r.invoice_count, rcp: r.receipt_count,\n      missInv: vatInvoiceOutstanding(r), missRcp: vatReceiptOutstanding(r),\n    })),\n  }, null, 2));\n}\n\nawait run(\"HQ\");\nawait run(\"SYP\");\nawait run(null);\n"
+9 verbose logfile logs-max:10 dir:/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_logs/2026-12-11T04_18_54_158Z-
+10 verbose logfile /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_logs/2026-12-11T04_18_54_158Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly packumentCache heap:4345298944 maxSize:1086324736 maxEntrySize:543162368
+13 verbose shrinkwrap failed to load node_modules/.package-lock.json out of date, updated: node_modules
+14 http fetch GET 200 https://registry.npmjs.org/tsx 73ms (cache miss)
+15 silly packumentCache heap:4345298944 maxSize:1086324736 maxEntrySize:543162368
+16 silly packumentCache heap:4345298944 maxSize:1086324736 maxEntrySize:543162368
+17 silly idealTree buildDeps
+18 silly fetch manifest tsx@4.23.15
+19 silly packumentCache full:https://registry.npmjs.org/tsx cache-miss
+20 http fetch GET 200 https://registry.npmjs.org/tsx 30ms (cache miss)
+21 silly packumentCache full:https://registry.npmjs.org/tsx set size:undefined disposed:false
+22 silly placeDep ROOT tsx@4.23.15 OK for:  want: 4.23.15
+23 silly fetch manifest esbuild@~0.28.0
+24 silly packumentCache full:https://registry.npmjs.org/esbuild cache-miss
+25 silly fetch manifest fsevents@~2.3.3
+26 silly packumentCache full:https://registry.npmjs.org/fsevents cache-miss
+27 http fetch GET 200 https://registry.npmjs.org/fsevents 47ms (cache miss)
+28 silly packumentCache full:https://registry.npmjs.org/fsevents set size:undefined disposed:false
+29 http fetch GET 200 https://registry.npmjs.org/esbuild 62ms (cache miss)
+30 silly packumentCache full:https://registry.npmjs.org/esbuild set size:undefined disposed:false
+31 silly placeDep ROOT esbuild@0.28.2 OK for: tsx@4.23.15 want: ~0.28.0
+32 silly placeDep ROOT fsevents@2.3.3 OK for: tsx@4.23.15 want: ~2.3.3
+33 silly fetch manifest @esbuild/aix-ppc64@0.28.2
+34 silly packumentCache full:https://registry.npmjs.org/@esbuild%2faix-ppc64 cache-miss
+35 silly fetch manifest @esbuild/linux-arm@0.28.2
+36 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-arm cache-miss
+37 silly fetch manifest @esbuild/linux-x64@0.28.2
+38 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-x64 cache-miss
+39 silly fetch manifest @esbuild/sunos-x64@0.28.2
+40 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fsunos-x64 cache-miss
+41 silly fetch manifest @esbuild/win32-x64@0.28.2
+42 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fwin32-x64 cache-miss
+43 silly fetch manifest @esbuild/darwin-x64@0.28.2
+44 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fdarwin-x64 cache-miss
+45 silly fetch manifest @esbuild/linux-ia32@0.28.2
+46 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-ia32 cache-miss
+47 silly fetch manifest @esbuild/netbsd-x64@0.28.2
+48 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fnetbsd-x64 cache-miss
+49 silly fetch manifest @esbuild/win32-ia32@0.28.2
+50 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fwin32-ia32 cache-miss
+51 http fetch GET 200 https://registry.npmjs.org/@esbuild%2flinux-arm 29ms (cache miss)
+52 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-arm set size:undefined disposed:false
+53 silly fetch manifest @esbuild/android-arm@0.28.2
+54 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fandroid-arm cache-miss
+55 http fetch GET 200 https://registry.npmjs.org/@esbuild%2faix-ppc64 33ms (cache miss)
+56 silly packumentCache full:https://registry.npmjs.org/@esbuild%2faix-ppc64 set size:undefined disposed:false
+57 silly fetch manifest @esbuild/android-x64@0.28.2
+58 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fandroid-x64 cache-miss
+59 http fetch GET 200 https://registry.npmjs.org/@esbuild%2flinux-x64 47ms (cache miss)
+60 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-x64 set size:undefined disposed:false
+61 silly fetch manifest @esbuild/freebsd-x64@0.28.2
+62 silly packumentCache full:https://registry.npmjs.org/@esbuild%2ffreebsd-x64 cache-miss
+63 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fwin32-x64 58ms (cache miss)
+64 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fwin32-x64 set size:undefined disposed:false
+65 silly fetch manifest @esbuild/linux-arm64@0.28.2
+66 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-arm64 cache-miss
+67 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fwin32-ia32 60ms (cache miss)
+68 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fwin32-ia32 set size:undefined disposed:false
+69 silly fetch manifest @esbuild/linux-ppc64@0.28.2
+70 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-ppc64 cache-miss
+71 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fnetbsd-x64 62ms (cache miss)
+72 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fnetbsd-x64 set size:undefined disposed:false
+73 silly fetch manifest @esbuild/linux-s390x@0.28.2
+74 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-s390x cache-miss
+75 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fdarwin-x64 63ms (cache miss)
+76 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fdarwin-x64 set size:undefined disposed:false
+77 silly fetch manifest @esbuild/openbsd-x64@0.28.2
+78 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fopenbsd-x64 cache-miss
+79 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fsunos-x64 65ms (cache miss)
+80 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fsunos-x64 set size:undefined disposed:false
+81 silly fetch manifest @esbuild/win32-arm64@0.28.2
+82 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fwin32-arm64 cache-miss
+83 http fetch GET 200 https://registry.npmjs.org/@esbuild%2flinux-ia32 67ms (cache miss)
+84 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-ia32 set size:undefined disposed:false
+85 silly fetch manifest @esbuild/darwin-arm64@0.28.2
+86 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fdarwin-arm64 cache-miss
+87 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fandroid-arm 40ms (cache miss)
+88 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fandroid-arm set size:undefined disposed:false
+89 silly fetch manifest @esbuild/netbsd-arm64@0.28.2
+90 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fnetbsd-arm64 cache-miss
+91 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fandroid-x64 38ms (cache miss)
+92 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fandroid-x64 set size:undefined disposed:false
+93 silly fetch manifest @esbuild/android-arm64@0.28.2
+94 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fandroid-arm64 cache-miss
+95 http fetch GET 200 https://registry.npmjs.org/@esbuild%2flinux-arm64 32ms (cache miss)
+96 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-arm64 set size:undefined disposed:false
+97 silly fetch manifest @esbuild/freebsd-arm64@0.28.2
+98 silly packumentCache full:https://registry.npmjs.org/@esbuild%2ffreebsd-arm64 cache-miss
+99 http fetch GET 200 https://registry.npmjs.org/@esbuild%2flinux-ppc64 30ms (cache miss)
+100 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-ppc64 set size:undefined disposed:false
+101 silly fetch manifest @esbuild/linux-loong64@0.28.2
+102 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-loong64 cache-miss
+103 http fetch GET 200 https://registry.npmjs.org/@esbuild%2flinux-s390x 31ms (cache miss)
+104 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-s390x set size:undefined disposed:false
+105 silly fetch manifest @esbuild/linux-riscv64@0.28.2
+106 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-riscv64 cache-miss
+107 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fnetbsd-arm64 27ms (cache miss)
+108 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fnetbsd-arm64 set size:undefined disposed:false
+109 silly fetch manifest @esbuild/openbsd-arm64@0.28.2
+110 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fopenbsd-arm64 cache-miss
+111 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fopenbsd-x64 36ms (cache miss)
+112 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fopenbsd-x64 set size:undefined disposed:false
+113 silly fetch manifest @esbuild/linux-mips64el@0.28.2
+114 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-mips64el cache-miss
+115 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fdarwin-arm64 34ms (cache miss)
+116 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fdarwin-arm64 set size:undefined disposed:false
+117 silly fetch manifest @esbuild/openharmony-arm64@0.28.2
+118 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fopenharmony-arm64 cache-miss
+119 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fandroid-arm64 31ms (cache miss)
+120 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fandroid-arm64 set size:undefined disposed:false
+121 http fetch GET 200 https://registry.npmjs.org/@esbuild%2ffreebsd-x64 57ms (cache miss)
+122 silly packumentCache full:https://registry.npmjs.org/@esbuild%2ffreebsd-x64 set size:undefined disposed:false
+123 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fwin32-arm64 44ms (cache miss)
+124 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fwin32-arm64 set size:undefined disposed:false
+125 http fetch GET 200 https://registry.npmjs.org/@esbuild%2ffreebsd-arm64 29ms (cache miss)
+126 silly packumentCache full:https://registry.npmjs.org/@esbuild%2ffreebsd-arm64 set size:undefined disposed:false
+127 http fetch GET 200 https://registry.npmjs.org/@esbuild%2flinux-loong64 29ms (cache miss)
+128 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-loong64 set size:undefined disposed:false
+129 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fopenbsd-arm64 25ms (cache miss)
+130 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fopenbsd-arm64 set size:undefined disposed:false
+131 http fetch GET 200 https://registry.npmjs.org/@esbuild%2flinux-riscv64 31ms (cache miss)
+132 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-riscv64 set size:undefined disposed:false
+133 http fetch GET 200 https://registry.npmjs.org/@esbuild%2fopenharmony-arm64 24ms (cache miss)
+134 silly packumentCache full:https://registry.npmjs.org/@esbuild%2fopenharmony-arm64 set size:undefined disposed:false
+135 http fetch GET 200 https://registry.npmjs.org/@esbuild%2flinux-mips64el 36ms (cache miss)
+136 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-mips64el set size:undefined disposed:false
+137 silly placeDep ROOT @esbuild/aix-ppc64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+138 silly placeDep ROOT @esbuild/android-arm@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+139 silly placeDep ROOT @esbuild/android-arm64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+140 silly placeDep ROOT @esbuild/android-x64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+141 silly placeDep ROOT @esbuild/darwin-arm64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+142 silly placeDep ROOT @esbuild/darwin-x64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+143 silly placeDep ROOT @esbuild/freebsd-arm64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+144 silly placeDep ROOT @esbuild/freebsd-x64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+145 silly placeDep ROOT @esbuild/linux-arm@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+146 silly placeDep ROOT @esbuild/linux-arm64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+147 silly placeDep ROOT @esbuild/linux-ia32@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+148 silly placeDep ROOT @esbuild/linux-loong64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+149 silly placeDep ROOT @esbuild/linux-mips64el@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+150 silly placeDep ROOT @esbuild/linux-ppc64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+151 silly placeDep ROOT @esbuild/linux-riscv64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+152 silly placeDep ROOT @esbuild/linux-s390x@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+153 silly placeDep ROOT @esbuild/linux-x64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+154 silly placeDep ROOT @esbuild/netbsd-arm64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+155 silly placeDep ROOT @esbuild/netbsd-x64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+156 silly placeDep ROOT @esbuild/openbsd-arm64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+157 silly placeDep ROOT @esbuild/openbsd-x64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+158 silly placeDep ROOT @esbuild/openharmony-arm64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+159 silly placeDep ROOT @esbuild/sunos-x64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+160 silly placeDep ROOT @esbuild/win32-arm64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+161 silly placeDep ROOT @esbuild/win32-ia32@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+162 silly placeDep ROOT @esbuild/win32-x64@0.28.2 OK for: esbuild@0.28.2 want: 0.28.2
+163 silly reify moves {}
+164 silly audit bulk request {
+164 silly audit   tsx: [ '4.23.15' ],
+164 silly audit   esbuild: [ '0.28.2' ],
+164 silly audit   fsevents: [ '2.3.3' ],
+164 silly audit   '@esbuild/aix-ppc64': [ '0.28.2' ],
+164 silly audit   '@esbuild/android-arm': [ '0.28.2' ],
+164 silly audit   '@esbuild/android-arm64': [ '0.28.2' ],
+164 silly audit   '@esbuild/android-x64': [ '0.28.2' ],
+164 silly audit   '@esbuild/darwin-arm64': [ '0.28.2' ],
+164 silly audit   '@esbuild/darwin-x64': [ '0.28.2' ],
+164 silly audit   '@esbuild/freebsd-arm64': [ '0.28.2' ],
+164 silly audit   '@esbuild/freebsd-x64': [ '0.28.2' ],
+164 silly audit   '@esbuild/linux-arm': [ '0.28.2' ],
+164 silly audit   '@esbuild/linux-arm64': [ '0.28.2' ],
+164 silly audit   '@esbuild/linux-ia32': [ '0.28.2' ],
+164 silly audit   '@esbuild/linux-loong64': [ '0.28.2' ],
+164 silly audit   '@esbuild/linux-mips64el': [ '0.28.2' ],
+164 silly audit   '@esbuild/linux-ppc64': [ '0.28.2' ],
+164 silly audit   '@esbuild/linux-riscv64': [ '0.28.2' ],
+164 silly audit   '@esbuild/linux-s390x': [ '0.28.2' ],
+164 silly audit   '@esbuild/linux-x64': [ '0.28.2' ],
+164 silly audit   '@esbuild/netbsd-arm64': [ '0.28.2' ],
+164 silly audit   '@esbuild/netbsd-x64': [ '0.28.2' ],
+164 silly audit   '@esbuild/openbsd-arm64': [ '0.28.2' ],
+164 silly audit   '@esbuild/openbsd-x64': [ '0.28.2' ],
+164 silly audit   '@esbuild/openharmony-arm64': [ '0.28.2' ],
+164 silly audit   '@esbuild/sunos-x64': [ '0.28.2' ],
+164 silly audit   '@esbuild/win32-arm64': [ '0.28.2' ],
+164 silly audit   '@esbuild/win32-ia32': [ '0.28.2' ],
+164 silly audit   '@esbuild/win32-x64': [ '0.28.2' ]
+164 silly audit }
+165 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/win32-x64
+166 silly reify mark deleted [
+166 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/win32-x64'
+166 silly reify ]
+167 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/win32-ia32
+168 silly reify mark deleted [
+168 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/win32-ia32'
+168 silly reify ]
+169 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/win32-arm64
+170 silly reify mark deleted [
+170 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/win32-arm64'
+170 silly reify ]
+171 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/sunos-x64
+172 silly reify mark deleted [
+172 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/sunos-x64'
+172 silly reify ]
+173 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/openharmony-arm64
+174 silly reify mark deleted [
+174 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/openharmony-arm64'
+174 silly reify ]
+175 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/openbsd-x64
+176 silly reify mark deleted [
+176 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/openbsd-x64'
+176 silly reify ]
+177 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/openbsd-arm64
+178 silly reify mark deleted [
+178 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/openbsd-arm64'
+178 silly reify ]
+179 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/netbsd-x64
+180 silly reify mark deleted [
+180 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/netbsd-x64'
+180 silly reify ]
+181 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/netbsd-arm64
+182 silly reify mark deleted [
+182 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/netbsd-arm64'
+182 silly reify ]
+183 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-s390x
+184 silly reify mark deleted [
+184 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-s390x'
+184 silly reify ]
+185 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-riscv64
+186 silly reify mark deleted [
+186 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-riscv64'
+186 silly reify ]
+187 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-ppc64
+188 silly reify mark deleted [
+188 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-ppc64'
+188 silly reify ]
+189 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-mips64el
+190 silly reify mark deleted [
+190 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-mips64el'
+190 silly reify ]
+191 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-loong64
+192 silly reify mark deleted [
+192 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-loong64'
+192 silly reify ]
+193 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-ia32
+194 silly reify mark deleted [
+194 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-ia32'
+194 silly reify ]
+195 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-arm64
+196 silly reify mark deleted [
+196 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-arm64'
+196 silly reify ]
+197 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-arm
+198 silly reify mark deleted [
+198 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/linux-arm'
+198 silly reify ]
+199 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/freebsd-x64
+200 silly reify mark deleted [
+200 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/freebsd-x64'
+200 silly reify ]
+201 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/freebsd-arm64
+202 silly reify mark deleted [
+202 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/freebsd-arm64'
+202 silly reify ]
+203 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/darwin-x64
+204 silly reify mark deleted [
+204 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/darwin-x64'
+204 silly reify ]
+205 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/darwin-arm64
+206 silly reify mark deleted [
+206 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/darwin-arm64'
+206 silly reify ]
+207 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/android-x64
+208 silly reify mark deleted [
+208 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/android-x64'
+208 silly reify ]
+209 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/android-arm64
+210 silly reify mark deleted [
+210 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/android-arm64'
+210 silly reify ]
+211 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/android-arm
+212 silly reify mark deleted [
+212 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/android-arm'
+212 silly reify ]
+213 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/aix-ppc64
+214 silly reify mark deleted [
+214 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/@esbuild/aix-ppc64'
+214 silly reify ]
+215 verbose reify failed optional dependency /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/fsevents
+216 silly reify mark deleted [
+216 silly reify   '/home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0/.npm-cache/_npx/fd45a72a545557e9/node_modules/fsevents'
+216 silly reify ]
+217 http cache esbuild@https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz 0ms (cache hit)
+218 http cache @esbuild/linux-x64@https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz 0ms (cache hit)
+219 http cache tsx@https://registry.npmjs.org/tsx/-/tsx-4.23.15.tgz 0ms (cache hit)
+220 silly tarball no local data for tsx@https://registry.npmjs.org/tsx/-/tsx-4.23.15.tgz. Extracting by manifest.
+221 http fetch GET 200 https://registry.npmjs.org/tsx/-/tsx-4.23.15.tgz 42ms (cache miss)
+222 info run esbuild@0.28.2 postinstall node_modules/esbuild node install.js
+223 info run esbuild@0.28.2 postinstall { code: 0, signal: null }
+224 http fetch POST 200 https://registry.npmjs.org/-/npm/v1/security/advisories/bulk 209ms
+225 silly audit report {}
+226 verbose cwd /home/hqadmin/projects/.support-worktrees/kcw-v2-55bb8e90d0
+227 verbose os Linux 7.0.0-43-generic
+228 verbose node v22.21.1
+229 verbose npm  v10.9.4
+230 verbose exit 1
+231 verbose code 1

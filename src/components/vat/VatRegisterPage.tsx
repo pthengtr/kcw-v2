@@ -286,9 +286,12 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
         const json = (await res.json().catch(() => null)) as {
           rows?: VatRegisterRow[];
           error?: string;
+          detail?: string;
         } | null;
         if (!res.ok || !json) {
-          throw new Error(json?.error || `โหลดรายการค้างไม่สำเร็จ (${res.status})`);
+          const base = json?.error || `โหลดรายการค้างไม่สำเร็จ (${res.status})`;
+          const detail = json?.detail?.trim();
+          throw new Error(detail ? `${base} (${detail})` : base);
         }
         setRows(json.rows ?? []);
       } else {
@@ -867,7 +870,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       {saveError ? <p className="text-sm text-red-600">{saveError}</p> : null}
       {downloadError ? <p className="text-sm text-red-600">{downloadError}</p> : null}
 
-      {tracking ? (
+      {tracking && (loading || !error) ? (
         <TrackingList
           loading={loading}
           groups={partyGroups}

@@ -15,6 +15,7 @@ import {
   purchaseTaxInvoiceDisplay,
   VAT_DOC_TRACK_FROM,
   VAT_DOC_TRACK_RECEIPT_LOOKBACK,
+  vatDocTrackingMonthWindows,
   vatDocTrackingOutstanding,
   vatLineKey,
   type IssuedFullInvoice,
@@ -186,9 +187,36 @@ export async function fetchVatRegisterRange(
   return attachExpenseImages(supabase, withInvoices);
 }
 
+/** Cap concurrent month RPCs — unbounded parallel overloads PostgREST and times out. */
+const VAT_DOC_TRACK_FETCH_CONCURRENCY = 2;
+
+async function mapPool<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await mapper(items[index]!, index);
+    }
+  }
+  const workers = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  return results;
+}
+
 /**
  * Cross-month document chase queue: auto from cutoff + lookback for paid
  * receipts, plus any watch-flagged older lines.
+ *
+ * Fetches month-sized `fn_vat_register_json` windows with limited concurrency.
+ * A single Jan→today call times out under PostgREST (~8s); months stay ~1–2s
+ * each, and unbounded parallel overloads the pool.
  */
 export async function fetchVatDocTrackingOutstanding(
   supabase: SupabaseClient,
@@ -215,13 +243,28 @@ export async function fetchVatDocTrackingOutstanding(
     if (earliest && earliest < from) from = earliest;
   }
 
-  const rows = await fetchVatRegisterRange(supabase, {
-    from,
-    to: today,
-    branch: input.branch,
-    side: input.side,
-  });
-  return rows.filter((row) => vatDocTrackingOutstanding(row, VAT_DOC_TRACK_FROM));
+  const windows = vatDocTrackingMonthWindows(from, today);
+  const chunks = await mapPool(
+    windows,
+    VAT_DOC_TRACK_FETCH_CONCURRENCY,
+    (window) =>
+      fetchVatRegisterRange(supabase, {
+        from: window.from,
+        to: window.to,
+        branch: input.branch,
+        side: input.side,
+      })
+  );
+
+  const byKey = new Map<string, VatRegisterRow>();
+  for (const chunk of chunks) {
+    for (const row of chunk) {
+      if (!byKey.has(row.line_key)) byKey.set(row.line_key, row);
+    }
+  }
+  return [...byKey.values()].filter((row) =>
+    vatDocTrackingOutstanding(row, VAT_DOC_TRACK_FROM)
+  );
 }
 
 type PurchaseBillMeta = {

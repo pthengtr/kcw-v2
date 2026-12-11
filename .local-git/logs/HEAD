@@ -1,0 +1,2 @@
+b6b50ce6b4f8c57cbb8d582ef80504d2d7ea83e1 38cfaed9932d28502a6df75b792e89dc3494d802 pthengtr <pthengtr@gmail.com> 1796962853 +0700	commit: fix(vat): load document tracking by month to avoid PostgREST timeout
+38cfaed9932d28502a6df75b792e89dc3494d802 0b154b170fdf1cf541cfca5b919e95e8d42622fc pthengtr <pthengtr@gmail.com> 1796962871 +0700	commit: chore: remove accidentally committed .git-local objects
