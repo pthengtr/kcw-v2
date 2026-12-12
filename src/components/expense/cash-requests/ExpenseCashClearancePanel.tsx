@@ -158,15 +158,20 @@ export default function ExpenseCashClearancePanel({
   }
 
   function openLinkDialog(kind: ExpenseCashExpenseKind) {
+    const remaining = roundExpenseCashMoney(
+      clearance?.remaining ?? (Number(request.amount) || 0)
+    );
+    // Already-cleared rows must not default to full draw amount — that false-triggers
+    // "ยอดเคลียร์เกิน" (e.g. #29/#38 after linking PV6911020 at exact remaining).
+    if (!(remaining > 0)) {
+      setError("เคลียร์ครบแล้ว — ไม่สามารถเชื่อมบิลเพิ่มได้");
+      return;
+    }
     setLinkKind(kind);
     setBillQuery("");
     setBillOptions([]);
     setSelectedBillId("");
-    const remaining = roundExpenseCashMoney(
-      clearance?.remaining ?? (Number(request.amount) || 0)
-    );
-    const fallback = roundExpenseCashMoney(request.amount);
-    setAllocated(String(remaining > 0 ? remaining : fallback));
+    setAllocated(String(remaining));
     setLinkOpen(true);
     setError(null);
   }
@@ -259,6 +264,15 @@ export default function ExpenseCashClearancePanel({
 
   if (request.status !== "paid") return null;
 
+  const remaining = roundExpenseCashMoney(
+    clearance?.remaining ?? (Number(request.amount) || 0)
+  );
+  const canLinkMore =
+    canUpdateAccounting &&
+    request.accounting_status !== "skipped" &&
+    !loading &&
+    clearance != null &&
+    remaining > 0;
   const kindsLabel = expenseCashClearanceKindsLabel(
     clearance?.expense_kinds ?? []
   );
@@ -378,7 +392,13 @@ export default function ExpenseCashClearancePanel({
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => router.push(buildGeneralExpensePrefillUrl(request))}
+            disabled={!canLinkMore}
+            title={
+              canLinkMore ? undefined : "เคลียร์ครบแล้ว — ไม่ต้องลงหรือเชื่อมเพิ่ม"
+            }
+            onClick={() =>
+              router.push(buildGeneralExpensePrefillUrl(request, remaining))
+            }
           >
             ลงทั่วไป
           </Button>
@@ -386,7 +406,13 @@ export default function ExpenseCashClearancePanel({
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => router.push(buildCompanyExpensePrefillUrl(request))}
+            disabled={!canLinkMore}
+            title={
+              canLinkMore ? undefined : "เคลียร์ครบแล้ว — ไม่ต้องลงหรือเชื่อมเพิ่ม"
+            }
+            onClick={() =>
+              router.push(buildCompanyExpensePrefillUrl(request, remaining))
+            }
           >
             ลงบริษัท
           </Button>
@@ -394,6 +420,10 @@ export default function ExpenseCashClearancePanel({
             type="button"
             size="sm"
             variant="secondary"
+            disabled={!canLinkMore}
+            title={
+              canLinkMore ? undefined : "เคลียร์ครบแล้ว — ไม่ต้องลงหรือเชื่อมเพิ่ม"
+            }
             onClick={() => openLinkDialog("general")}
           >
             <Link2 className="h-3.5 w-3.5" />
@@ -403,6 +433,10 @@ export default function ExpenseCashClearancePanel({
             type="button"
             size="sm"
             variant="secondary"
+            disabled={!canLinkMore}
+            title={
+              canLinkMore ? undefined : "เคลียร์ครบแล้ว — ไม่ต้องลงหรือเชื่อมเพิ่ม"
+            }
             onClick={() => openLinkDialog("company")}
           >
             <Link2 className="h-3.5 w-3.5" />
@@ -458,19 +492,15 @@ export default function ExpenseCashClearancePanel({
                       checked={selectedBillId === opt.id}
                       onChange={() => {
                         setSelectedBillId(opt.id);
-                        const remaining = roundExpenseCashMoney(
-                          clearance?.remaining ?? (Number(request.amount) || 0)
-                        );
                         const billTotal = roundExpenseCashMoney(
                           Math.abs(opt.total)
                         );
+                        // Cap at ค้างเคลียร์ only — never fill the whole bill total
+                        // when remaining is already 0 (that caused false over-clear).
                         const def = roundExpenseCashMoney(
-                          Math.min(
-                            billTotal || remaining,
-                            remaining > 0 ? remaining : billTotal || 0
-                          )
+                          Math.min(billTotal || remaining, remaining)
                         );
-                        if (def > 0) setAllocated(String(def));
+                        setAllocated(String(def > 0 ? def : 0));
                       }}
                     />
                     <span className="min-w-0 flex-1 text-xs">

@@ -155,6 +155,20 @@ export default function ExpenseCashBatchLinkDialog({
       setError("กรุณาเลือกบิล");
       return;
     }
+    const alreadyCleared = requests.filter((row) => {
+      const remaining = roundExpenseCashMoney(
+        clearanceById[row.id]?.remaining ?? (Number(row.amount) || 0)
+      );
+      return !(remaining > 0);
+    });
+    if (alreadyCleared.length > 0 && !allowOverClear) {
+      setError(
+        `คำขอ ${alreadyCleared
+          .map((r) => `#${r.short_code}`)
+          .join(", ")} เคลียร์ครบแล้ว — เอาออกจากรายการก่อนเชื่อม`
+      );
+      return;
+    }
     const payload = requests.map((row) => ({
       cash_request_id: row.id,
       allocated_amount: roundExpenseCashMoney(allocations[row.id] || 0),

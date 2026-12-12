@@ -6,6 +6,7 @@ import {
   computeExpenseCashClearance,
   formatExpenseCashMoney,
   normalizeExpenseCashExpenseLink,
+  projectExpenseCashAllocationExcess,
   roundExpenseCashMoney,
   syncExpenseCashAccountingFromLinks,
   type ExpenseCashExpenseLink,
@@ -288,17 +289,27 @@ export async function POST(req: Request, context: RouteContext) {
       cash_request_id: id,
       amount: Number(request.amount) || 0,
     });
-  const overCheck = computeExpenseCashClearance({
-    cash_request_id: id,
-    amount: current.amount,
-    returned_sum: current.returned_sum,
-    links: [
-      ...(current.linked_sum > 0
-        ? [{ allocated_amount: current.linked_sum }]
-        : []),
-      { allocated_amount, expense_kind: kind },
-    ],
-  });
+  const excess = projectExpenseCashAllocationExcess(
+    current.remaining,
+    allocated_amount
+  );
+  const overCheck = {
+    ...computeExpenseCashClearance({
+      cash_request_id: id,
+      amount: current.amount,
+      returned_sum: current.returned_sum,
+      links: [
+        {
+          allocated_amount: roundExpenseCashMoney(
+            current.linked_sum + allocated_amount
+          ),
+          expense_kind: kind,
+        },
+      ],
+    }),
+    excess,
+    over_cleared: excess > 0,
+  };
   if (overCheck.over_cleared && !allow_over_clear) {
     const shortCode = Number(request.short_code) || 0;
     return NextResponse.json(
