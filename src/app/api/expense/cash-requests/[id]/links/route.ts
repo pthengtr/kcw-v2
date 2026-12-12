@@ -4,7 +4,9 @@ import { z } from "zod";
 import { requireExpenseCashViewer } from "@/lib/expense/cash-request-api";
 import {
   computeExpenseCashClearance,
+  formatExpenseCashMoney,
   normalizeExpenseCashExpenseLink,
+  roundExpenseCashMoney,
   syncExpenseCashAccountingFromLinks,
   type ExpenseCashExpenseLink,
 } from "@/lib/expense/cash-request-clearance";
@@ -221,7 +223,7 @@ export async function POST(req: Request, context: RouteContext) {
 
   const { data: request, error: reqError } = await auth.admin
     .from("expense_cash_request")
-    .select("id,amount,status,accounting_status")
+    .select("id,amount,status,accounting_status,short_code")
     .eq("id", id)
     .maybeSingle();
 
@@ -245,7 +247,8 @@ export async function POST(req: Request, context: RouteContext) {
     );
   }
 
-  const { kind, allocated_amount, allow_over_clear } = parsed.data;
+  const { kind, allow_over_clear } = parsed.data;
+  const allocated_amount = roundExpenseCashMoney(parsed.data.allocated_amount);
   const general_uuid =
     kind === "general" ? parsed.data.general_uuid ?? null : null;
   const receipt_uuid =
@@ -279,28 +282,32 @@ export async function POST(req: Request, context: RouteContext) {
   }
 
   const before = await syncExpenseCashAccountingFromLinks(auth.admin, id);
-  const { data: existingLinks } = await auth.admin
-    .from("expense_cash_expense_link")
-    .select("allocated_amount,expense_kind")
-    .eq("cash_request_id", id);
+  const current =
+    before.clearance ??
+    computeExpenseCashClearance({
+      cash_request_id: id,
+      amount: Number(request.amount) || 0,
+    });
   const overCheck = computeExpenseCashClearance({
     cash_request_id: id,
-    amount: Number(request.amount) || 0,
-    returned_sum: before.clearance?.returned_sum ?? 0,
+    amount: current.amount,
+    returned_sum: current.returned_sum,
     links: [
-      ...(existingLinks ?? []).map((l) => ({
-        allocated_amount: Number(l.allocated_amount) || 0,
-        expense_kind: l.expense_kind,
-      })),
+      ...(current.linked_sum > 0
+        ? [{ allocated_amount: current.linked_sum }]
+        : []),
       { allocated_amount, expense_kind: kind },
     ],
   });
   if (overCheck.over_cleared && !allow_over_clear) {
+    const shortCode = Number(request.short_code) || 0;
     return NextResponse.json(
       {
-        error:
-          "ยอดที่ลงเกินยอดค้างเคลียร์ — ยืนยันอีกครั้งหากต้องการลงเกิน",
+        error: `ยอดที่ลงเกินยอดค้างเคลียร์ (#${shortCode} เกิน ${formatExpenseCashMoney(overCheck.excess)} บาท) — ยืนยันอีกครั้งหากต้องการลงเกิน`,
         clearance: overCheck,
+        short_code: shortCode,
+        excess: overCheck.excess,
+        remaining_before: current.remaining,
         requires_over_clear_confirm: true,
       },
       { status: 409 }

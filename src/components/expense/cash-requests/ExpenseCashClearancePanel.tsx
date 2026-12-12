@@ -17,6 +17,8 @@ import { Label } from "@/components/ui/label";
 import {
   EXPENSE_CASH_EXPENSE_KIND_LABEL,
   expenseCashClearanceKindsLabel,
+  formatExpenseCashMoney,
+  roundExpenseCashMoney,
   type ExpenseCashClearance,
   type ExpenseCashExpenseKind,
   type ExpenseCashExpenseLink,
@@ -160,8 +162,11 @@ export default function ExpenseCashClearancePanel({
     setBillQuery("");
     setBillOptions([]);
     setSelectedBillId("");
-    const remaining = clearance?.remaining ?? (Number(request.amount) || 0);
-    setAllocated(String(remaining > 0 ? remaining : Number(request.amount) || 0));
+    const remaining = roundExpenseCashMoney(
+      clearance?.remaining ?? (Number(request.amount) || 0)
+    );
+    const fallback = roundExpenseCashMoney(request.amount);
+    setAllocated(String(remaining > 0 ? remaining : fallback));
     setLinkOpen(true);
     setError(null);
   }
@@ -171,7 +176,7 @@ export default function ExpenseCashClearancePanel({
       setError("กรุณาเลือกบิล");
       return;
     }
-    const amount = Number(allocated);
+    const amount = roundExpenseCashMoney(allocated);
     if (!(amount > 0)) {
       setError("ยอดเคลียร์ต้องมากกว่า 0");
       return;
@@ -192,9 +197,16 @@ export default function ExpenseCashClearancePanel({
       });
       const json = await res.json();
       if (res.status === 409 && json.requires_over_clear_confirm) {
+        const shortCode =
+          Number(json.short_code) || Number(request.short_code) || 0;
+        const excess = Number(json.excess ?? json.clearance?.excess) || 0;
+        const detail =
+          shortCode > 0 && excess > 0
+            ? ` (#${shortCode} เกิน ${formatExpenseCashMoney(excess)} บาท)`
+            : "";
         if (
           window.confirm(
-            "ยอดที่ลงเกินยอดค้างเคลียร์ ต้องการยืนยันลงเกินหรือไม่?"
+            `ยอดที่ลงเกินยอดค้างเคลียร์${detail} ต้องการยืนยันลงเกินหรือไม่?`
           )
         ) {
           await createLink(true);
@@ -446,11 +458,17 @@ export default function ExpenseCashClearancePanel({
                       checked={selectedBillId === opt.id}
                       onChange={() => {
                         setSelectedBillId(opt.id);
-                        const remaining =
-                          clearance?.remaining ?? (Number(request.amount) || 0);
-                        const def = Math.min(
-                          Math.abs(opt.total) || remaining,
-                          remaining > 0 ? remaining : Math.abs(opt.total) || 0
+                        const remaining = roundExpenseCashMoney(
+                          clearance?.remaining ?? (Number(request.amount) || 0)
+                        );
+                        const billTotal = roundExpenseCashMoney(
+                          Math.abs(opt.total)
+                        );
+                        const def = roundExpenseCashMoney(
+                          Math.min(
+                            billTotal || remaining,
+                            remaining > 0 ? remaining : billTotal || 0
+                          )
                         );
                         if (def > 0) setAllocated(String(def));
                       }}

@@ -4,8 +4,10 @@ import { z } from "zod";
 import { requireExpenseCashViewer } from "@/lib/expense/cash-request-api";
 import {
   computeExpenseCashClearance,
+  formatExpenseCashOverClearDetails,
   loadExpenseCashClearanceMap,
   normalizeExpenseCashExpenseLink,
+  roundExpenseCashMoney,
   syncExpenseCashAccountingFromLinks,
 } from "@/lib/expense/cash-request-clearance";
 
@@ -182,36 +184,14 @@ export async function POST(req: Request) {
     );
   }
 
-  const { data: existingLinkRows, error: existingLinkError } = await auth.admin
-    .from("expense_cash_expense_link")
-    .select("cash_request_id,allocated_amount,expense_kind")
-    .in("cash_request_id", requestIds);
-
-  if (existingLinkError) {
-    console.error("expense cash batch existing links", existingLinkError);
-    return NextResponse.json(
-      { error: "Unable to load existing links" },
-      { status: 500 }
-    );
-  }
-
-  const existingByRequest = new Map<
-    string,
-    Array<{ allocated_amount: number; expense_kind?: string | null }>
-  >();
-  for (const link of existingLinkRows ?? []) {
-    const id = String(link.cash_request_id);
-    const list = existingByRequest.get(id) ?? [];
-    list.push({
-      allocated_amount: Number(link.allocated_amount) || 0,
-      expense_kind: link.expense_kind,
-    });
-    existingByRequest.set(id, list);
-  }
-
+  // Project over-clear from the clearance map only (single source of truth).
+  // Do not re-sum raw link rows here — a second query can drift and false-trigger.
   const overCleared: Array<{
     cash_request_id: string;
     short_code: number;
+    excess: number;
+    remaining_before: number;
+    allocated_amount: number;
     clearance: ReturnType<typeof computeExpenseCashClearance>;
   }> = [];
 
@@ -224,32 +204,44 @@ export async function POST(req: Request) {
         amount: Number(row.amount) || 0,
       });
 
-    const next = computeExpenseCashClearance({
+    const allocated = roundExpenseCashMoney(alloc.allocated_amount);
+    const projected = computeExpenseCashClearance({
       cash_request_id: alloc.cash_request_id,
-      amount: Number(row.amount) || 0,
+      amount: current.amount,
       returned_sum: current.returned_sum,
       links: [
-        ...(existingByRequest.get(alloc.cash_request_id) ?? []),
+        ...(current.linked_sum > 0
+          ? [{ allocated_amount: current.linked_sum }]
+          : []),
         {
-          allocated_amount: alloc.allocated_amount,
+          allocated_amount: allocated,
           expense_kind: kind,
         },
       ],
     });
+    const next = {
+      ...projected,
+      expense_kinds: [...new Set([...current.expense_kinds, kind])].sort(),
+    };
     if (next.over_cleared) {
       overCleared.push({
         cash_request_id: alloc.cash_request_id,
         short_code: Number(row.short_code) || 0,
+        excess: next.excess,
+        remaining_before: current.remaining,
+        allocated_amount: allocated,
         clearance: next,
       });
     }
   }
 
   if (overCleared.length > 0 && !allow_over_clear) {
+    const detail = formatExpenseCashOverClearDetails(overCleared);
     return NextResponse.json(
       {
-        error:
-          "บางคำขอยอดที่ลงเกินยอดค้างเคลียร์ — ยืนยันอีกครั้งหากต้องการลงเกิน",
+        error: detail
+          ? `บางคำขอยอดที่ลงเกินยอดค้างเคลียร์ (${detail}) — ยืนยันอีกครั้งหากต้องการลงเกิน`
+          : "บางคำขอยอดที่ลงเกินยอดค้างเคลียร์ — ยืนยันอีกครั้งหากต้องการลงเกิน",
         over_cleared: overCleared,
         requires_over_clear_confirm: true,
       },
@@ -262,7 +254,7 @@ export async function POST(req: Request) {
     expense_kind: kind,
     general_uuid,
     receipt_uuid,
-    allocated_amount: alloc.allocated_amount,
+    allocated_amount: roundExpenseCashMoney(alloc.allocated_amount),
     linked_by: auth.userId,
     linked_by_name: auth.userEmail,
   }));

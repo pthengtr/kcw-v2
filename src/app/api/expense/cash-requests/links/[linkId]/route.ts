@@ -4,7 +4,9 @@ import { z } from "zod";
 import { requireExpenseCashViewer } from "@/lib/expense/cash-request-api";
 import {
   computeExpenseCashClearance,
+  formatExpenseCashMoney,
   normalizeExpenseCashExpenseLink,
+  roundExpenseCashMoney,
   syncExpenseCashAccountingFromLinks,
 } from "@/lib/expense/cash-request-clearance";
 
@@ -62,7 +64,7 @@ export async function PATCH(req: Request, context: RouteContext) {
   const cashRequestId = String(existing.cash_request_id);
   const { data: request } = await auth.admin
     .from("expense_cash_request")
-    .select("id,amount,accounting_status")
+    .select("id,amount,accounting_status,short_code")
     .eq("id", cashRequestId)
     .maybeSingle();
 
@@ -85,6 +87,7 @@ export async function PATCH(req: Request, context: RouteContext) {
     .select("id,allocated_amount,expense_kind")
     .eq("cash_request_id", cashRequestId);
 
+  const nextAllocated = roundExpenseCashMoney(parsed.data.allocated_amount);
   const overCheck = computeExpenseCashClearance({
     cash_request_id: cashRequestId,
     amount: Number(request.amount) || 0,
@@ -92,7 +95,7 @@ export async function PATCH(req: Request, context: RouteContext) {
     links: (siblings ?? []).map((row) =>
       String(row.id) === linkId
         ? {
-            allocated_amount: parsed.data.allocated_amount,
+            allocated_amount: nextAllocated,
             expense_kind: row.expense_kind,
           }
         : {
@@ -103,11 +106,13 @@ export async function PATCH(req: Request, context: RouteContext) {
   });
 
   if (overCheck.over_cleared && !parsed.data.allow_over_clear) {
+    const shortCode = Number(request.short_code) || 0;
     return NextResponse.json(
       {
-        error:
-          "ยอดที่ลงเกินยอดค้างเคลียร์ — ยืนยันอีกครั้งหากต้องการลงเกิน",
+        error: `ยอดที่ลงเกินยอดค้างเคลียร์ (#${shortCode} เกิน ${formatExpenseCashMoney(overCheck.excess)} บาท) — ยืนยันอีกครั้งหากต้องการลงเกิน`,
         clearance: overCheck,
+        short_code: shortCode,
+        excess: overCheck.excess,
         requires_over_clear_confirm: true,
       },
       { status: 409 }
@@ -117,7 +122,7 @@ export async function PATCH(req: Request, context: RouteContext) {
   const { data: updated, error: updateError } = await auth.admin
     .from("expense_cash_expense_link")
     .update({
-      allocated_amount: parsed.data.allocated_amount,
+      allocated_amount: nextAllocated,
       linked_by: auth.userId,
       linked_by_name: auth.userEmail,
     })

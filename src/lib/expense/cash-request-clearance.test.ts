@@ -4,6 +4,8 @@ import {
   computeExpenseCashClearance,
   desiredAccountingFromClearance,
   expenseCashClearanceKindsLabel,
+  formatExpenseCashOverClearDetails,
+  roundExpenseCashMoney,
 } from "@/lib/expense/cash-request-clearance";
 
 describe("computeExpenseCashClearance", () => {
@@ -20,6 +22,7 @@ describe("computeExpenseCashClearance", () => {
     expect(c.linked_sum).toBe(450);
     expect(c.returned_sum).toBe(200);
     expect(c.remaining).toBe(350);
+    expect(c.excess).toBe(0);
     expect(c.expense_kinds).toEqual(["company", "general"]);
     expect(c.over_cleared).toBe(false);
   });
@@ -32,7 +35,32 @@ describe("computeExpenseCashClearance", () => {
       links: [{ allocated_amount: 400, expense_kind: "general" }],
     });
     expect(c.remaining).toBe(0);
+    expect(c.excess).toBe(0);
     expect(c.over_cleared).toBe(false);
+  });
+
+  it("does not warn when batch-linking exact remaining (e.g. #29/#38 × 400)", () => {
+    for (const id of ["29", "38"]) {
+      const c = computeExpenseCashClearance({
+        cash_request_id: id,
+        amount: 400,
+        links: [{ allocated_amount: 400, expense_kind: "company" }],
+      });
+      expect(c.remaining).toBe(0);
+      expect(c.excess).toBe(0);
+      expect(c.over_cleared).toBe(false);
+    }
+  });
+
+  it("ignores float noise at satang boundary", () => {
+    const c = computeExpenseCashClearance({
+      cash_request_id: "r1",
+      amount: 10.1,
+      links: [{ allocated_amount: 10.1 + 1e-12, expense_kind: "company" }],
+    });
+    expect(c.over_cleared).toBe(false);
+    expect(c.excess).toBe(0);
+    expect(c.remaining).toBe(0);
   });
 
   it("flags over-clear when links exceed net advance", () => {
@@ -43,6 +71,7 @@ describe("computeExpenseCashClearance", () => {
       links: [{ allocated_amount: 450, expense_kind: "company" }],
     });
     expect(c.remaining).toBe(0);
+    expect(c.excess).toBe(50);
     expect(c.over_cleared).toBe(true);
   });
 
@@ -136,5 +165,22 @@ describe("expenseCashClearanceKindsLabel", () => {
       "ค่าใช้จ่ายบริษัท + ค่าใช้จ่ายทั่วไป"
     );
     expect(expenseCashClearanceKindsLabel([])).toBeNull();
+  });
+});
+
+describe("formatExpenseCashOverClearDetails", () => {
+  it("lists request numbers and excess amounts", () => {
+    expect(
+      formatExpenseCashOverClearDetails([
+        { short_code: 29, excess: 50 },
+        { short_code: 38, excess: 0 },
+        { short_code: 58, excess: 10.5 },
+      ])
+    ).toBe("#29 เกิน 50 บาท, #58 เกิน 10.50 บาท");
+  });
+
+  it("rounds money to satang", () => {
+    expect(roundExpenseCashMoney(10.1 + 1e-12)).toBe(10.1);
+    expect(roundExpenseCashMoney("400.00")).toBe(400);
   });
 });

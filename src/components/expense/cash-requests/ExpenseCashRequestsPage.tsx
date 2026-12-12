@@ -69,7 +69,12 @@ import { cn } from "@/lib/utils";
 
 type ClearanceSummary = Pick<
   ExpenseCashClearance,
-  "returned_sum" | "linked_sum" | "remaining" | "expense_kinds" | "over_cleared"
+  | "returned_sum"
+  | "linked_sum"
+  | "remaining"
+  | "excess"
+  | "expense_kinds"
+  | "over_cleared"
 >;
 
 const SKIP_REASON_OPTIONS = Object.keys(
@@ -695,6 +700,7 @@ export default function ExpenseCashRequestsPage({
             returned_sum: patch.clearance!.returned_sum,
             linked_sum: patch.clearance!.linked_sum,
             remaining: patch.clearance!.remaining,
+            excess: patch.clearance!.excess ?? 0,
             expense_kinds: patch.clearance!.expense_kinds,
             over_cleared: patch.clearance!.over_cleared,
           },
@@ -1004,6 +1010,7 @@ export default function ExpenseCashRequestsPage({
                   returned_sum: result.clearance.returned_sum,
                   linked_sum: result.clearance.linked_sum,
                   remaining: result.clearance.remaining,
+                  excess: result.clearance.excess ?? 0,
                   expense_kinds: result.clearance.expense_kinds,
                   over_cleared: result.clearance.over_cleared,
                 };
