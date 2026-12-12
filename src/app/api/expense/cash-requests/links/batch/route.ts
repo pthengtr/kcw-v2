@@ -7,6 +7,7 @@ import {
   formatExpenseCashOverClearDetails,
   loadExpenseCashClearanceMap,
   normalizeExpenseCashExpenseLink,
+  projectExpenseCashAllocationExcess,
   roundExpenseCashMoney,
   syncExpenseCashAccountingFromLinks,
 } from "@/lib/expense/cash-request-clearance";
@@ -184,8 +185,7 @@ export async function POST(req: Request) {
     );
   }
 
-  // Project over-clear from the clearance map only (single source of truth).
-  // Do not re-sum raw link rows here — a second query can drift and false-trigger.
+  // Compare allocation to ค้างเคลียร์ only — never rebuild/re-sum link rows.
   const overCleared: Array<{
     cash_request_id: string;
     short_code: number;
@@ -205,32 +205,35 @@ export async function POST(req: Request) {
       });
 
     const allocated = roundExpenseCashMoney(alloc.allocated_amount);
-    const projected = computeExpenseCashClearance({
-      cash_request_id: alloc.cash_request_id,
-      amount: current.amount,
-      returned_sum: current.returned_sum,
-      links: [
-        ...(current.linked_sum > 0
-          ? [{ allocated_amount: current.linked_sum }]
-          : []),
-        {
-          allocated_amount: allocated,
-          expense_kind: kind,
-        },
-      ],
-    });
-    const next = {
-      ...projected,
-      expense_kinds: [...new Set([...current.expense_kinds, kind])].sort(),
-    };
-    if (next.over_cleared) {
+    const excess = projectExpenseCashAllocationExcess(
+      current.remaining,
+      allocated
+    );
+    if (excess > 0) {
+      const linkedAfter = roundExpenseCashMoney(current.linked_sum + allocated);
+      const next = computeExpenseCashClearance({
+        cash_request_id: alloc.cash_request_id,
+        amount: current.amount,
+        returned_sum: current.returned_sum,
+        links: [
+          {
+            allocated_amount: linkedAfter,
+            expense_kind: kind,
+          },
+        ],
+      });
       overCleared.push({
         cash_request_id: alloc.cash_request_id,
         short_code: Number(row.short_code) || 0,
-        excess: next.excess,
+        excess,
         remaining_before: current.remaining,
         allocated_amount: allocated,
-        clearance: next,
+        clearance: {
+          ...next,
+          excess,
+          over_cleared: true,
+          expense_kinds: [...new Set([...current.expense_kinds, kind])].sort(),
+        },
       });
     }
   }

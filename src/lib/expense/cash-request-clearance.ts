@@ -142,6 +142,24 @@ export function computeExpenseCashClearance(
   };
 }
 
+/**
+ * Excess if we add `allocatedAmount` on top of current clearance.
+ * Prefer this over rebuilding link rows — avoids double-count drift.
+ * Exact match (alloc === remaining) yields 0.
+ */
+export function projectExpenseCashAllocationExcess(
+  remainingBefore: number,
+  allocatedAmount: number
+): number {
+  return roundExpenseCashMoney(
+    Math.max(
+      0,
+      roundExpenseCashMoney(allocatedAmount) -
+        roundExpenseCashMoney(remainingBefore)
+    )
+  );
+}
+
 export function expenseCashClearanceKindsLabel(
   kinds: ExpenseCashExpenseKind[]
 ): string | null {

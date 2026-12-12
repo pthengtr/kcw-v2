@@ -6,6 +6,7 @@ import {
   computeExpenseCashClearance,
   formatExpenseCashMoney,
   normalizeExpenseCashExpenseLink,
+  projectExpenseCashAllocationExcess,
   roundExpenseCashMoney,
   syncExpenseCashAccountingFromLinks,
 } from "@/lib/expense/cash-request-clearance";
@@ -88,22 +89,43 @@ export async function PATCH(req: Request, context: RouteContext) {
     .eq("cash_request_id", cashRequestId);
 
   const nextAllocated = roundExpenseCashMoney(parsed.data.allocated_amount);
-  const overCheck = computeExpenseCashClearance({
-    cash_request_id: cashRequestId,
-    amount: Number(request.amount) || 0,
-    returned_sum: before.clearance?.returned_sum ?? 0,
-    links: (siblings ?? []).map((row) =>
-      String(row.id) === linkId
-        ? {
-            allocated_amount: nextAllocated,
-            expense_kind: row.expense_kind,
-          }
-        : {
-            allocated_amount: Number(row.allocated_amount) || 0,
-            expense_kind: row.expense_kind,
-          }
-    ),
-  });
+  const otherLinked = roundExpenseCashMoney(
+    (siblings ?? [])
+      .filter((row) => String(row.id) !== linkId)
+      .reduce((sum, row) => sum + (Number(row.allocated_amount) || 0), 0)
+  );
+  const remainingWithoutThis = roundExpenseCashMoney(
+    Math.max(
+      0,
+      roundExpenseCashMoney(
+        (Number(request.amount) || 0) - (before.clearance?.returned_sum ?? 0)
+      ) - otherLinked
+    )
+  );
+  const excess = projectExpenseCashAllocationExcess(
+    remainingWithoutThis,
+    nextAllocated
+  );
+  const overCheck = {
+    ...computeExpenseCashClearance({
+      cash_request_id: cashRequestId,
+      amount: Number(request.amount) || 0,
+      returned_sum: before.clearance?.returned_sum ?? 0,
+      links: (siblings ?? []).map((row) =>
+        String(row.id) === linkId
+          ? {
+              allocated_amount: nextAllocated,
+              expense_kind: row.expense_kind,
+            }
+          : {
+              allocated_amount: Number(row.allocated_amount) || 0,
+              expense_kind: row.expense_kind,
+            }
+      ),
+    }),
+    excess,
+    over_cleared: excess > 0,
+  };
 
   if (overCheck.over_cleared && !parsed.data.allow_over_clear) {
     const shortCode = Number(request.short_code) || 0;
