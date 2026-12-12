@@ -12,11 +12,33 @@ import {
 export { parseStockWorkAsOf } from "./work-types";
 
 export function stockWorkKpiRpcParams(
-  opts: { branch?: StockAuditBranch; asOf?: string } = {}
-): { p_branch: StockAuditBranch; p_as_of?: string } {
-  const params: { p_branch: StockAuditBranch; p_as_of?: string } = {
+  opts: {
+    branch?: StockAuditBranch;
+    asOf?: string;
+    from?: string;
+    to?: string;
+  } = {}
+): {
+  p_branch: StockAuditBranch;
+  p_as_of?: string;
+  p_from?: string;
+  p_to?: string;
+} {
+  const params: {
+    p_branch: StockAuditBranch;
+    p_as_of?: string;
+    p_from?: string;
+    p_to?: string;
+  } = {
     p_branch: opts.branch ?? "HQ",
   };
+  const from = parseStockWorkAsOf(opts.from);
+  const to = parseStockWorkAsOf(opts.to);
+  if (from || to) {
+    if (from) params.p_from = from;
+    if (to) params.p_to = to;
+    return params;
+  }
   const asOf = parseStockWorkAsOf(opts.asOf);
   if (asOf) params.p_as_of = asOf;
   return params;
@@ -41,18 +63,6 @@ function asBranch(value: unknown): StockAuditBranch {
   return asString(value).toUpperCase() === "SYP" ? "SYP" : "HQ";
 }
 
-function emptyCounts(): StockWorkCounts {
-  return {
-    count_correct: 0,
-    count_variance: 0,
-    count_edit: 0,
-    audit_approve: 0,
-    audit_reject: 0,
-    total_actions: 0,
-    completed_counts: 0,
-  };
-}
-
 export function parseStockWorkCounts(value: unknown): StockWorkCounts {
   const r = (value ?? {}) as Record<string, unknown>;
   const count_correct = asNumber(r.count_correct);
@@ -69,6 +79,7 @@ export function parseStockWorkCounts(value: unknown): StockWorkCounts {
       r.completed_counts == null
         ? completedFromParts
         : asNumber(r.completed_counts),
+    unique_bcodes: asNumber(r.unique_bcodes),
   };
 }
 
@@ -87,23 +98,49 @@ function parseOperators(value: unknown): StockWorkOperator[] {
   if (!Array.isArray(value)) return [];
   return value.map((row) => {
     const r = (row ?? {}) as Record<string, unknown>;
+    const today = parseStockWorkCounts(r.today);
+    const week = parseStockWorkCounts(r.week);
+    const flat = parseStockWorkCounts(r);
+    // Prefer top-level range fields; fall back to nested today for older payloads.
+    const hasFlat =
+      r.completed_counts != null ||
+      r.count_correct != null ||
+      r.unique_bcodes != null;
     return {
       line_user_id: asString(r.line_user_id),
       display_name: asString(r.display_name) || asString(r.line_user_id),
-      today: parseStockWorkCounts(r.today),
-      week: parseStockWorkCounts(r.week),
+      count_correct: hasFlat ? flat.count_correct : today.count_correct,
+      count_variance: hasFlat ? flat.count_variance : today.count_variance,
+      count_edit: hasFlat ? flat.count_edit : today.count_edit,
+      audit_approve: hasFlat ? flat.audit_approve : today.audit_approve,
+      audit_reject: hasFlat ? flat.audit_reject : today.audit_reject,
+      total_actions: hasFlat ? flat.total_actions : today.total_actions,
+      completed_counts: hasFlat ? flat.completed_counts : today.completed_counts,
+      unique_bcodes: hasFlat ? flat.unique_bcodes : today.unique_bcodes,
+      today,
+      week,
     };
   });
 }
 
 export function parseStockWorkKpi(value: unknown): StockWorkKpi {
   const r = (value ?? {}) as Record<string, unknown>;
+  const summary_today = parseStockWorkCounts(r.summary_today);
+  const summary_week = parseStockWorkCounts(r.summary_week);
+  const summary_range = r.summary_range
+    ? parseStockWorkCounts(r.summary_range)
+    : summary_today;
+  const today = asString(r.today);
   return {
     branch: asBranch(r.branch),
     as_of: asString(r.as_of),
-    today: asString(r.today),
-    summary_today: parseStockWorkCounts(r.summary_today) ?? emptyCounts(),
-    summary_week: parseStockWorkCounts(r.summary_week) ?? emptyCounts(),
+    today,
+    from: asString(r.from) || today,
+    to: asString(r.to) || today,
+    pending_approvals: asNumber(r.pending_approvals),
+    summary_today,
+    summary_week,
+    summary_range,
     daily: parseDaily(r.daily),
     operators: parseOperators(r.operators),
   };
@@ -111,7 +148,12 @@ export function parseStockWorkKpi(value: unknown): StockWorkKpi {
 
 export async function fetchStockWorkKpi(
   supabase: SupabaseClient,
-  opts: { branch?: StockAuditBranch; asOf?: string } = {}
+  opts: {
+    branch?: StockAuditBranch;
+    asOf?: string;
+    from?: string;
+    to?: string;
+  } = {}
 ): Promise<StockWorkKpi> {
   const { data, error } = await supabase.rpc(
     "fn_stock_work_kpi",

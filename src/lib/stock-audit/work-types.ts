@@ -47,6 +47,8 @@ export type StockWorkCounts = {
   total_actions: number;
   /** count_correct + count_variance — daily target progress */
   completed_counts: number;
+  /** Distinct bcodes among completed count events */
+  unique_bcodes: number;
 };
 
 export type StockWorkDaily = StockWorkCounts & {
@@ -56,6 +58,15 @@ export type StockWorkDaily = StockWorkCounts & {
 export type StockWorkOperator = {
   line_user_id: string;
   display_name: string;
+  count_correct: number;
+  count_variance: number;
+  count_edit: number;
+  audit_approve: number;
+  audit_reject: number;
+  total_actions: number;
+  completed_counts: number;
+  unique_bcodes: number;
+  /** Legacy nested windows (Bangkok today / 7 days ending at range end) */
   today: StockWorkCounts;
   week: StockWorkCounts;
 };
@@ -64,11 +75,23 @@ export type StockWorkKpi = {
   branch: "HQ" | "SYP";
   as_of: string;
   today: string;
+  from: string;
+  to: string;
+  pending_approvals: number;
   summary_today: StockWorkCounts;
   summary_week: StockWorkCounts;
+  summary_range: StockWorkCounts;
   daily: StockWorkDaily[];
   operators: StockWorkOperator[];
 };
+
+export function stockWorkAccuracyPct(counts: {
+  count_correct: number;
+  completed_counts: number;
+}): number | null {
+  if (counts.completed_counts <= 0) return null;
+  return Math.round((1000 * counts.count_correct) / counts.completed_counts) / 10;
+}
 
 export const STOCK_WORK_EVENT_META: {
   key: StockWorkEventType;
@@ -83,7 +106,7 @@ export const STOCK_WORK_EVENT_META: {
   {
     key: "count_variance",
     label: "นับคลาด",
-    hint: "นับแล้วไม่ตรง · รอตรวจ",
+    hint: "นับแล้วไม่ตรง · สร้าง draft",
   },
   {
     key: "count_edit",
