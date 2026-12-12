@@ -1,0 +1,14 @@
+[core]
+	repositoryformatversion = 0
+	filemode = true
+	bare = false
+	logAllRefUpdates = true
+[user]
+	name = pthengtr
+	email = pthengtr@gmail.com
+[remote "origin"]
+	url = https://github.com/pthengtr/kcw-v2.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
+[branch "support/89bcde80d7"]
+	remote = origin
+	merge = refs/heads/support/89bcde80d7

@@ -4,7 +4,9 @@ import type {
   ProductImageActivity,
   ProductImageKpi,
   ProductImageOperator,
+  ProductImageOverview,
   ProductImageSummary,
+  ProductImageWeeklyProgress,
 } from "./types";
 
 function asNumber(value: unknown): number {
@@ -37,6 +39,32 @@ export function parseProductImageSummary(value: unknown): ProductImageSummary {
     total_actions: asNumber(r.total_actions),
     unique_products: asNumber(r.unique_products),
   };
+}
+
+export function parseProductImageOverview(value: unknown): ProductImageOverview {
+  const r = (value ?? {}) as Record<string, unknown>;
+  return {
+    total_images: asNumber(r.total_images),
+    products_with_images: asNumber(r.products_with_images),
+    stocked_products: asNumber(r.stocked_products),
+    stocked_with_images: asNumber(r.stocked_with_images),
+    stocked_without_images: asNumber(r.stocked_without_images),
+    progress_pct: asNumber(r.progress_pct),
+  };
+}
+
+function parseWeeklyProgress(value: unknown): ProductImageWeeklyProgress[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((row) => {
+    const r = (row ?? {}) as Record<string, unknown>;
+    return {
+      week_start: asString(r.week_start),
+      week_end: asString(r.week_end),
+      newly_covered: asNumber(r.newly_covered),
+      cumulative_covered: asNumber(r.cumulative_covered),
+      progress_pct: asNumber(r.progress_pct),
+    };
+  });
 }
 
 function parseOperators(value: unknown): ProductImageOperator[] {
@@ -82,6 +110,8 @@ export function parseProductImageKpi(value: unknown): ProductImageKpi {
     to: asString(r.to),
     today: asString(r.today),
     as_of: asString(r.as_of),
+    overview: parseProductImageOverview(r.overview),
+    weekly_progress: parseWeeklyProgress(r.weekly_progress),
     summary_today: parseProductImageSummary(r.summary_today),
     summary_range: parseProductImageSummary(r.summary_range),
     operators: parseOperators(r.operators),

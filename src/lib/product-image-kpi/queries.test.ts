@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { parseProductImageKpi, parseProductImageSummary } from "./queries";
+import {
+  parseProductImageKpi,
+  parseProductImageOverview,
+  parseProductImageSummary,
+} from "./queries";
 import { productImageEventLabel } from "./types";
 
 describe("parseProductImageSummary", () => {
@@ -23,13 +27,52 @@ describe("parseProductImageSummary", () => {
   });
 });
 
+describe("parseProductImageOverview", () => {
+  it("parses coverage fields", () => {
+    expect(
+      parseProductImageOverview({
+        total_images: "20594",
+        products_with_images: 15839,
+        stocked_products: 29550,
+        stocked_with_images: 8078,
+        stocked_without_images: 21472,
+        progress_pct: "27.3",
+      })
+    ).toEqual({
+      total_images: 20594,
+      products_with_images: 15839,
+      stocked_products: 29550,
+      stocked_with_images: 8078,
+      stocked_without_images: 21472,
+      progress_pct: 27.3,
+    });
+  });
+});
+
 describe("parseProductImageKpi", () => {
-  it("parses operators and activity", () => {
+  it("parses overview, weekly progress, operators and activity", () => {
     const kpi = parseProductImageKpi({
       from: "2026-08-07",
       to: "2026-08-13",
       today: "2026-08-13",
       as_of: "2026-08-13T12:00:00+07:00",
+      overview: {
+        total_images: 100,
+        products_with_images: 80,
+        stocked_products: 200,
+        stocked_with_images: 50,
+        stocked_without_images: 150,
+        progress_pct: 25,
+      },
+      weekly_progress: [
+        {
+          week_start: "2026-08-10",
+          week_end: "2026-08-16",
+          newly_covered: 4,
+          cumulative_covered: 50,
+          progress_pct: 25,
+        },
+      ],
       summary_today: { uploads: 1, total_actions: 1, unique_products: 1 },
       summary_range: { uploads: 5, replaces: 1, total_actions: 6 },
       operators: [
@@ -55,6 +98,9 @@ describe("parseProductImageKpi", () => {
     });
 
     expect(kpi.from).toBe("2026-08-07");
+    expect(kpi.overview.progress_pct).toBe(25);
+    expect(kpi.overview.stocked_without_images).toBe(150);
+    expect(kpi.weekly_progress[0]?.newly_covered).toBe(4);
     expect(kpi.summary_today.uploads).toBe(1);
     expect(kpi.summary_range.total_actions).toBe(6);
     expect(kpi.operators[0]?.display_name).toBe("Bee");
@@ -65,6 +111,8 @@ describe("parseProductImageKpi", () => {
     const kpi = parseProductImageKpi({});
     expect(kpi.operators).toEqual([]);
     expect(kpi.activity).toEqual([]);
+    expect(kpi.weekly_progress).toEqual([]);
+    expect(kpi.overview.total_images).toBe(0);
     expect(kpi.summary_today.deletes).toBe(0);
   });
 });
