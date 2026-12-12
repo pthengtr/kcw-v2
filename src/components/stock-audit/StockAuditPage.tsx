@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -24,12 +24,13 @@ import {
 import { STOCK_AUDIT_DAILY_TARGET } from "@/lib/stock-audit/daily-target";
 import {
   parseStockWorkAsOf,
-  STOCK_WORK_EVENT_META,
+  stockWorkAccuracyPct,
   type StockWorkKpi,
 } from "@/lib/stock-audit/work-types";
 import { cn } from "@/lib/utils";
 import SalesKpiCard from "@/components/bi/sales/SalesKpiCard";
-import StockAuditFreshnessPie from "@/components/stock-audit/StockAuditFreshnessPie";
+import BackButton from "@/components/common/BackButton";
+import StockAuditBranchProgress from "@/components/stock-audit/StockAuditBranchProgress";
 import StockAuditOperatorTable from "@/components/stock-audit/StockAuditOperatorTable";
 import StockAuditWorkDailyChart from "@/components/stock-audit/StockAuditWorkDailyChart";
 import { Badge } from "@/components/ui/badge";
@@ -46,8 +47,34 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 
 type TabId = "status" | "lookup";
+type RangePreset = "today" | "7d" | "month" | "custom";
 
 const PAGE_SIZE = 50;
+
+function addDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  utc.setUTCDate(utc.getUTCDate() + days);
+  return utc.toISOString().slice(0, 10);
+}
+
+function monthStartIso(isoDate: string): string {
+  return `${isoDate.slice(0, 7)}-01`;
+}
+
+function rangeForPreset(
+  preset: RangePreset,
+  customFrom: string,
+  customTo: string
+): { from: string; to: string } {
+  const today = bangkokTodayIso();
+  if (preset === "today") return { from: today, to: today };
+  if (preset === "7d") return { from: addDaysIso(today, -6), to: today };
+  if (preset === "month") return { from: monthStartIso(today), to: today };
+  const from = customFrom || addDaysIso(today, -6);
+  const to = customTo || today;
+  return from <= to ? { from, to } : { from: to, to: from };
+}
 
 function summaryCount(
   overview: StockAuditOverview | null,
@@ -77,10 +104,19 @@ export default function StockAuditPage() {
   const [withStockOnly, setWithStockOnly] = useState(true);
   const [bucket, setBucket] = useState<StockAuditBucket | "ALL">("never");
   const [offset, setOffset] = useState(0);
+  const [overviewHq, setOverviewHq] = useState<StockAuditOverview | null>(null);
+  const [overviewSyp, setOverviewSyp] = useState<StockAuditOverview | null>(
+    null
+  );
   const [overview, setOverview] = useState<StockAuditOverview | null>(null);
   const [workKpi, setWorkKpi] = useState<StockWorkKpi | null>(null);
-  const [asOf, setAsOf] = useState(() => bangkokTodayIso());
-  const [loading, setLoading] = useState(true);
+  const [preset, setPreset] = useState<RangePreset>("today");
+  const [customFrom, setCustomFrom] = useState(() =>
+    addDaysIso(bangkokTodayIso(), -6)
+  );
+  const [customTo, setCustomTo] = useState(() => bangkokTodayIso());
+  const [loadingOverview, setLoadingOverview] = useState(true);
+  const [loadingBranchOverviews, setLoadingBranchOverviews] = useState(true);
   const [workLoading, setWorkLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,9 +124,48 @@ export default function StockAuditPage() {
   const [lookup, setLookup] = useState<StockAuditLookup | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
 
+  const range = useMemo(
+    () => rangeForPreset(preset, customFrom, customTo),
+    [preset, customFrom, customTo]
+  );
+
+  const loadBranchOverviews = useCallback(async (signal?: AbortSignal) => {
+    setLoadingBranchOverviews(true);
+    try {
+      const paramsHq = new URLSearchParams({
+        branch: "HQ",
+        with_stock_only: "true",
+        limit: "1",
+        offset: "0",
+      });
+      const paramsSyp = new URLSearchParams({
+        branch: "SYP",
+        with_stock_only: "true",
+        limit: "1",
+        offset: "0",
+      });
+      const [hqRes, sypRes] = await Promise.all([
+        fetch(`/api/stock-audit/overview?${paramsHq}`, { signal }),
+        fetch(`/api/stock-audit/overview?${paramsSyp}`, { signal }),
+      ]);
+      const [hqData, sypData] = await Promise.all([hqRes.json(), sypRes.json()]);
+      if (!hqRes.ok) throw new Error(hqData.error || "load HQ overview failed");
+      if (!sypRes.ok) throw new Error(sypData.error || "load SYP overview failed");
+      setOverviewHq(hqData.overview as StockAuditOverview);
+      setOverviewSyp(sypData.overview as StockAuditOverview);
+    } catch (e) {
+      if (signal?.aborted) return;
+      setError(e instanceof Error ? e.message : "โหลดไม่สำเร็จ");
+      setOverviewHq(null);
+      setOverviewSyp(null);
+    } finally {
+      if (!signal?.aborted) setLoadingBranchOverviews(false);
+    }
+  }, []);
+
   const loadOverview = useCallback(
     async (signal?: AbortSignal) => {
-      setLoading(true);
+      setLoadingOverview(true);
       setError(null);
       try {
         const params = new URLSearchParams({
@@ -116,7 +191,7 @@ export default function StockAuditPage() {
         setError(e instanceof Error ? e.message : "โหลดไม่สำเร็จ");
         setOverview(null);
       } finally {
-        if (!signal?.aborted) setLoading(false);
+        if (!signal?.aborted) setLoadingOverview(false);
       }
     },
     [branch, withStockOnly, bucket, offset]
@@ -126,9 +201,11 @@ export default function StockAuditPage() {
     async (signal?: AbortSignal) => {
       setWorkLoading(true);
       try {
-        const workParams = new URLSearchParams({ branch });
-        const selected = parseStockWorkAsOf(asOf);
-        if (selected) workParams.set("as_of", selected);
+        const workParams = new URLSearchParams({
+          branch,
+          from: range.from,
+          to: range.to,
+        });
 
         const workRes = await fetch(`/api/stock-audit/work-kpi?${workParams}`, {
           signal,
@@ -146,8 +223,14 @@ export default function StockAuditPage() {
         if (!signal?.aborted) setWorkLoading(false);
       }
     },
-    [branch, asOf]
+    [branch, range.from, range.to]
   );
+
+  useEffect(() => {
+    const ac = new AbortController();
+    void loadBranchOverviews(ac.signal);
+    return () => ac.abort();
+  }, [loadBranchOverviews]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -180,146 +263,90 @@ export default function StockAuditPage() {
   }
 
   const todayIso = bangkokTodayIso();
-  const selectedAsOf = parseStockWorkAsOf(asOf) ?? todayIso;
-  const isToday = selectedAsOf === todayIso;
-  const dayLabel = isToday
-    ? "วันนี้"
-    : formatThaiDateRange(selectedAsOf, selectedAsOf);
+  const rangeLabel =
+    range.from === range.to
+      ? range.from === todayIso
+        ? "วันนี้"
+        : formatThaiDateRange(range.from, range.to)
+      : formatThaiDateRange(range.from, range.to);
+
+  const summary = workKpi?.summary_range;
   const todayDone = workKpi?.summary_today.completed_counts ?? 0;
   const weekDone = workKpi?.summary_week.completed_counts ?? 0;
   const todayProgress = Math.min(
     100,
     Math.round((100 * todayDone) / STOCK_AUDIT_DAILY_TARGET)
   );
+  const accuracy = summary ? stockWorkAccuracyPct(summary) : null;
 
-  function applyAsOf(next: string) {
+  function applyChartDate(next: string) {
     const parsed = parseStockWorkAsOf(next);
     if (!parsed) return;
-    const today = bangkokTodayIso();
-    setAsOf(parsed > today ? today : parsed);
+    const capped = parsed > todayIso ? todayIso : parsed;
+    setPreset("custom");
+    setCustomFrom(capped);
+    setCustomTo(capped);
+  }
+
+  const presets: { id: RangePreset; label: string }[] = [
+    { id: "today", label: "วันนี้" },
+    { id: "7d", label: "7 วัน" },
+    { id: "month", label: "เดือนนี้" },
+    { id: "custom", label: "กำหนดช่วง" },
+  ];
+
+  function refreshAll() {
+    void loadBranchOverviews();
+    void loadOverview();
+    void loadWorkKpi();
   }
 
   return (
     <main className="mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6">
-      <header className="space-y-1.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <ClipboardCheck className="h-7 w-7 text-blue-600" aria-hidden />
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
-            สถานะตรวจนับ
-          </h1>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+          <BackButton href="/home" />
+          <header className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <ClipboardCheck className="h-7 w-7 text-blue-600" aria-hidden />
+              <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
+                KPI ตรวจนับ
+              </h1>
+            </div>
+            <p className="max-w-2xl text-sm text-muted-foreground">
+              ภาพรวมความคืบหน้าและ KPI พนักงาน · การนับจริงทำผ่าน LINE (พิมพ์
+              เช็คสต็อก) บน Wi‑Fi สาขา
+            </p>
+          </header>
         </div>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          ดูความคืบหน้าและ KPI จากสาขา · การนับจริงทำผ่าน LINE (พิมพ์ เช็คสต็อก)
-          บน Wi‑Fi สาขา
-        </p>
-      </header>
-
-      <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3 text-sm text-blue-950">
-        นับสต็อกที่สาขาผ่าน LINE แล้วระบบจะซิงก์ขึ้นหน้านี้ให้อัตโนมัติ —
-        ไม่สร้างชุดงานหรือกด “ตรวจแล้ว” จากหลังบ้านอีกต่อไป
-      </div>
-
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="space-y-1">
-          <Label>สาขา</Label>
-          <Select
-            value={branch}
-            onValueChange={(v) => {
-              setBranch(v as StockAuditBranch);
-              setOffset(0);
-            }}
-          >
-            <SelectTrigger className="w-[120px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="HQ">HQ</SelectItem>
-              <SelectItem value="SYP">SYP</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1">
-          <Label>ขอบเขต</Label>
-          <Select
-            value={withStockOnly ? "stock" : "all"}
-            onValueChange={(v) => {
-              setWithStockOnly(v === "stock");
-              setOffset(0);
-            }}
-          >
-            <SelectTrigger className="w-[160px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="stock">มีของคงเหลือ</SelectItem>
-              <SelectItem value="all">ทุกรหัส</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="stock-work-as-of">วันที่รายงาน</Label>
-          <Input
-            id="stock-work-as-of"
-            type="date"
-            className="w-[160px]"
-            value={selectedAsOf}
-            max={todayIso}
-            onChange={(e) => applyAsOf(e.target.value)}
-          />
-        </div>
-        {!isToday ? (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => applyAsOf(todayIso)}
-          >
-            วันนี้
-          </Button>
-        ) : null}
         <Button
           type="button"
           variant="outline"
+          size="sm"
           className="gap-1.5"
-          onClick={() => {
-            void loadOverview();
-            void loadWorkKpi();
-          }}
-          disabled={loading || workLoading}
+          onClick={refreshAll}
+          disabled={loadingOverview || workLoading || loadingBranchOverviews}
         >
           <RefreshCcw
             className={cn(
               "h-4 w-4",
-              (loading || workLoading) && "animate-spin"
+              (loadingOverview || workLoading || loadingBranchOverviews) &&
+                "animate-spin"
             )}
           />
           รีเฟรช
         </Button>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span className="font-medium text-slate-800">
-            ความคืบหน้า{isToday ? "วันนี้" : ` ${dayLabel}`} · เป้า{" "}
-            {STOCK_AUDIT_DAILY_TARGET}
-          </span>
-          <span className="tabular-nums text-muted-foreground">
-            {formatCount(todayDone)} / {formatCount(STOCK_AUDIT_DAILY_TARGET)}
-            <span className="mx-2 text-slate-300">·</span>
-            7 วัน {formatCount(weekDone)}
-          </span>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-          <div
-            className="h-full rounded-full bg-blue-600 transition-all"
-            style={{ width: `${todayProgress}%` }}
-          />
-        </div>
+      <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3 text-sm text-blue-950">
+        นับสต็อกที่สาขาผ่าน LINE แล้วระบบจะซิงก์ขึ้นหน้านี้ให้อัตโนมัติ —
+        ไม่สร้างชุดงานหรือกด “ตรวจแล้ว” จากหลังบ้านอีกต่อไป
       </div>
 
       <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
         {(
           [
-            { id: "status" as const, label: "สถานะ", icon: Target },
+            { id: "status" as const, label: "KPI", icon: Target },
             { id: "lookup" as const, label: "ค้นหารหัส", icon: PackageSearch },
           ] as const
         ).map(({ id, label, icon: Icon }) => (
@@ -348,264 +375,376 @@ export default function StockAuditPage() {
 
       {tab === "status" ? (
         <section className="min-w-0 space-y-5">
-          {loading && workLoading && !overview && !workKpi ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Skeleton className="h-56 rounded-lg" />
-              <Skeleton className="h-56 rounded-lg" />
+          <StockAuditBranchProgress
+            hq={overviewHq}
+            syp={overviewSyp}
+            loading={loadingBranchOverviews}
+            selectedBranch={branch}
+            onSelectBranch={(b) => {
+              setBranch(b);
+              setOffset(0);
+            }}
+          />
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="font-medium text-slate-800">
+                เป้าวันนี้ · {branch} · {STOCK_AUDIT_DAILY_TARGET} รายการ
+              </span>
+              <span className="tabular-nums text-muted-foreground">
+                {formatCount(todayDone)} / {formatCount(STOCK_AUDIT_DAILY_TARGET)}
+                <span className="mx-2 text-slate-300">·</span>
+                7 วัน {formatCount(weekDone)}
+              </span>
             </div>
-          ) : (
-            <>
-              {workKpi ? (
-                <div className="min-w-0 space-y-4">
-                  <div>
-                    <h2 className="mb-1 text-sm font-semibold text-slate-900">
-                      งานตรวจนับ{isToday ? "วันนี้" : ` ${dayLabel}`}
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      จากเหตุการณ์นับ/ตรวจใน LINE · นับเสร็จ = นับตรง + นับคลาด
-                    </p>
-                  </div>
+            <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-blue-600 transition-all"
+                style={{ width: `${todayProgress}%` }}
+              />
+            </div>
+          </div>
 
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <SalesKpiCard
-                      title={isToday ? "นับเสร็จวันนี้" : `นับเสร็จ ${dayLabel}`}
-                      value={`${formatCount(todayDone)} / ${formatCount(STOCK_AUDIT_DAILY_TARGET)}`}
-                      hint="เป้าแนะนำต่อวัน (สาขา)"
-                      icon={<CheckCircle2 className="h-4 w-4" />}
-                    />
-                    <SalesKpiCard
-                      title="นับเสร็จ 7 วัน"
-                      value={formatCount(weekDone)}
-                      hint={`การกระทำทั้งหมด ${formatCount(workKpi.summary_week.total_actions)}`}
-                      icon={<Target className="h-4 w-4" />}
-                    />
-                    {STOCK_WORK_EVENT_META.slice(0, 2).map((m) => (
-                      <SalesKpiCard
-                        key={m.key}
-                        title={m.label}
-                        value={formatCount(workKpi.summary_today[m.key])}
-                        hint={m.hint}
-                      />
-                    ))}
-                  </div>
+          <div className="space-y-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  KPI ผลงานพนักงาน · {branch}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  ช่วง {rangeLabel} · นับเสร็จ = นับตรง + นับคลาด
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
+                {presets.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setPreset(p.id)}
+                    className={cn(
+                      "rounded-md px-2.5 py-1.5 text-xs font-medium transition",
+                      preset === p.id
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    )}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {STOCK_WORK_EVENT_META.slice(2).map((m) => (
-                      <SalesKpiCard
-                        key={m.key}
-                        title={m.label}
-                        value={formatCount(workKpi.summary_today[m.key])}
-                        hint={m.hint}
-                      />
-                    ))}
-                  </div>
+            {preset === "custom" ? (
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="space-y-1 text-xs text-muted-foreground">
+                  จาก
+                  <Input
+                    type="date"
+                    value={customFrom}
+                    max={todayIso}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="h-9 w-[10.5rem]"
+                  />
+                </label>
+                <label className="space-y-1 text-xs text-muted-foreground">
+                  ถึง
+                  <Input
+                    type="date"
+                    value={customTo}
+                    max={todayIso}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="h-9 w-[10.5rem]"
+                  />
+                </label>
+              </div>
+            ) : null}
 
-                  <div className="grid min-w-0 gap-4 lg:grid-cols-2 lg:items-start">
-                    <StockAuditWorkDailyChart
-                      series={workKpi.daily}
-                      completedToday={todayDone}
-                      completedWeek={weekDone}
-                      selectedDate={selectedAsOf}
-                      dayLabel={dayLabel}
-                      onSelectDate={applyAsOf}
-                    />
-                    <StockAuditOperatorTable
-                      rows={workKpi.operators}
-                      dayLabel={dayLabel}
-                    />
-                  </div>
+            {workLoading && !workKpi ? (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Skeleton className="h-28 rounded-lg" />
+                <Skeleton className="h-28 rounded-lg" />
+                <Skeleton className="h-28 rounded-lg" />
+                <Skeleton className="h-28 rounded-lg" />
+              </div>
+            ) : workKpi && summary ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <SalesKpiCard
+                    title="นับเสร็จ"
+                    value={formatCount(summary.completed_counts)}
+                    hint={
+                      range.from === range.to && range.from === todayIso
+                        ? `เป้าวันนี้ ${STOCK_AUDIT_DAILY_TARGET}`
+                        : "ในช่วงที่เลือก"
+                    }
+                    icon={<CheckCircle2 className="h-4 w-4" />}
+                  />
+                  <SalesKpiCard
+                    title="นับตรง"
+                    value={formatCount(summary.count_correct)}
+                    hint={
+                      accuracy == null
+                        ? "ยังไม่มีนับเสร็จ"
+                        : `ความตรง ${accuracy}%`
+                    }
+                  />
+                  <SalesKpiCard
+                    title="นับคลาด"
+                    value={formatCount(summary.count_variance)}
+                    hint="สร้าง draft ในช่วงนี้"
+                  />
+                  <SalesKpiCard
+                    title="รหัสไม่ซ้ำ"
+                    value={formatCount(summary.unique_bcodes)}
+                    hint={`ครั้งที่นับ ${formatCount(summary.completed_counts)}`}
+                    icon={<Target className="h-4 w-4" />}
+                  />
                 </div>
-              ) : null}
 
-              {overview ? (
-                <div className="min-w-0 space-y-4 border-t border-slate-100 pt-5">
-                  <div>
-                    <h2 className="mb-1 text-sm font-semibold text-slate-900">
-                      ความสดของสต็อก
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      จากสถานะตรวจล่าสุดต่อรหัส · ไม่ใช่จำนวนงานวันนี้
-                    </p>
-                  </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2.5 text-sm">
+                  <span className="font-medium text-slate-800">
+                    รออนุมัติจริง{" "}
+                    <span className="tabular-nums text-amber-700">
+                      {formatCount(workKpi.pending_approvals)}
+                    </span>
+                  </span>
+                  <span className="hidden text-slate-300 sm:inline">·</span>
+                  <span className="text-muted-foreground">
+                    แก้{" "}
+                    <span className="tabular-nums text-slate-700">
+                      {formatCount(summary.count_edit)}
+                    </span>
+                  </span>
+                  <span className="text-muted-foreground">
+                    อนุมัติ{" "}
+                    <span className="tabular-nums text-slate-700">
+                      {formatCount(summary.audit_approve)}
+                    </span>
+                  </span>
+                  <span className="text-muted-foreground">
+                    ปฏิเสธ{" "}
+                    <span className="tabular-nums text-slate-700">
+                      {formatCount(summary.audit_reject)}
+                    </span>
+                  </span>
+                </div>
 
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <SalesKpiCard
-                      title="ยังไม่เคยตรวจ"
-                      value={formatCount(overview.summary.never_count)}
-                      hint={`จาก ${formatCount(overview.summary.total)} รหัสที่มีสต็อก`}
-                    />
-                    <SalesKpiCard
-                      title="สด ≤ 30 วัน"
-                      value={formatCount(overview.summary.d30_count)}
-                      hint="สุขภาพสต็อกที่ดี"
-                    />
-                    <SalesKpiCard
-                      title="3–12 เดือน"
-                      value={formatCount(
-                        overview.summary.d180_count +
-                          overview.summary.d365_count
-                      )}
-                      hint="ควรหมุนเวียนตรวจ"
-                    />
-                    <SalesKpiCard
-                      title="นานกว่า 1 ปี"
-                      value={formatCount(overview.summary.over_365_count)}
-                      hint="ค้างนาน"
-                    />
-                  </div>
+                <div className="grid min-w-0 gap-4 lg:grid-cols-2 lg:items-start">
+                  <StockAuditWorkDailyChart
+                    series={workKpi.daily}
+                    completedToday={todayDone}
+                    completedWeek={weekDone}
+                    selectedDate={
+                      range.from === range.to ? range.from : undefined
+                    }
+                    dayLabel={rangeLabel}
+                    onSelectDate={applyChartDate}
+                  />
+                  <StockAuditOperatorTable
+                    rows={workKpi.operators}
+                    rangeLabel={rangeLabel}
+                  />
+                </div>
+              </>
+            ) : null}
+          </div>
 
-                  <StockAuditFreshnessPie overview={overview} />
+          <div className="min-w-0 space-y-4 border-t border-slate-100 pt-5">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="mr-auto">
+                <h2 className="mb-1 text-sm font-semibold text-slate-900">
+                  รายการตามสถานะ · {branch}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  จากสถานะตรวจล่าสุดต่อรหัส
+                </p>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">ขอบเขต</Label>
+                <Select
+                  value={withStockOnly ? "stock" : "all"}
+                  onValueChange={(v) => {
+                    setWithStockOnly(v === "stock");
+                    setOffset(0);
+                  }}
+                >
+                  <SelectTrigger className="h-9 w-[150px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="stock">มีของคงเหลือ</SelectItem>
+                    <SelectItem value="all">ทุกรหัส</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
 
-                  <div>
-                    <h2 className="mb-2 text-sm font-semibold text-slate-800">
-                      รายการตามสถานะ
-                    </h2>
-                    <div className="flex flex-wrap gap-2">
+            {loadingOverview && !overview ? (
+              <Skeleton className="h-40 rounded-lg" />
+            ) : overview ? (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBucket("ALL");
+                      setOffset(0);
+                    }}
+                    className={cn(
+                      "rounded-md px-3 py-1.5 text-sm font-medium transition",
+                      bucket === "ALL"
+                        ? "bg-slate-900 text-white"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    )}
+                  >
+                    ทั้งหมด {formatCount(overview.summary.total)}
+                  </button>
+                  {STOCK_AUDIT_BUCKETS.map((b) => {
+                    const count = summaryCount(overview, b.key);
+                    return (
                       <button
+                        key={b.key}
                         type="button"
                         onClick={() => {
-                          setBucket("ALL");
+                          setBucket(b.key);
                           setOffset(0);
                         }}
                         className={cn(
                           "rounded-md px-3 py-1.5 text-sm font-medium transition",
-                          bucket === "ALL"
-                            ? "bg-slate-900 text-white"
-                            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          b.chip,
+                          bucket === b.key &&
+                            "ring-2 ring-slate-900 ring-offset-1"
                         )}
                       >
-                        ทั้งหมด {formatCount(overview.summary.total)}
+                        {b.label} {formatCount(count)}
                       </button>
-                      {STOCK_AUDIT_BUCKETS.map((b) => {
-                        const count = summaryCount(overview, b.key);
-                        return (
-                          <button
-                            key={b.key}
-                            type="button"
-                            onClick={() => {
-                              setBucket(b.key);
-                              setOffset(0);
-                            }}
-                            className={cn(
-                              "rounded-md px-3 py-1.5 text-sm font-medium transition",
-                              b.chip,
-                              bucket === b.key &&
-                                "ring-2 ring-slate-900 ring-offset-1"
-                            )}
-                          >
-                            {b.label} {formatCount(count)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                    );
+                  })}
+                </div>
 
-                  <div className="min-w-0 overflow-x-auto overscroll-x-contain rounded-lg border border-slate-200 touch-pan-x">
-                    <table className="w-max min-w-full text-left text-sm">
-                      <thead className="bg-slate-50 text-xs text-muted-foreground">
+                <div className="min-w-0 overflow-x-auto overscroll-x-contain rounded-lg border border-slate-200 touch-pan-x">
+                  <table className="w-max min-w-full text-left text-sm">
+                    <thead className="bg-slate-50 text-xs text-muted-foreground">
+                      <tr>
+                        <th className="whitespace-nowrap px-3 py-2 font-medium">
+                          รหัส
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 font-medium">
+                          รายละเอียด
+                        </th>
+                        <th className="hidden whitespace-nowrap px-3 py-2 font-medium sm:table-cell">
+                          ที่เก็บ
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 text-right font-medium">
+                          คงเหลือ
+                        </th>
+                        <th className="whitespace-nowrap px-3 py-2 font-medium">
+                          สถานะ
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {overview.rows.length === 0 ? (
                         <tr>
-                          <th className="whitespace-nowrap px-3 py-2 font-medium">
-                            รหัส
-                          </th>
-                          <th className="whitespace-nowrap px-3 py-2 font-medium">
-                            รายละเอียด
-                          </th>
-                          <th className="hidden whitespace-nowrap px-3 py-2 font-medium sm:table-cell">
-                            ที่เก็บ
-                          </th>
-                          <th className="whitespace-nowrap px-3 py-2 text-right font-medium">
-                            คงเหลือ
-                          </th>
-                          <th className="whitespace-nowrap px-3 py-2 font-medium">
-                            สถานะ
-                          </th>
+                          <td
+                            colSpan={5}
+                            className="px-3 py-8 text-center text-muted-foreground"
+                          >
+                            ไม่มีรายการในตัวกรองนี้
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 bg-white">
-                        {overview.rows.length === 0 ? (
-                          <tr>
-                            <td
-                              colSpan={5}
-                              className="px-3 py-8 text-center text-muted-foreground"
-                            >
-                              ไม่มีรายการในตัวกรองนี้
-                            </td>
-                          </tr>
-                        ) : (
-                          overview.rows.map((row) => {
-                            const meta = bucketMeta(row.bucket);
-                            return (
-                              <tr key={row.bcode}>
-                                <td className="px-3 py-2 font-mono text-xs font-semibold">
-                                  {row.bcode}
-                                </td>
-                                <td className="max-w-[220px] truncate px-3 py-2 text-slate-700">
-                                  {row.descr || "—"}
-                                </td>
-                                <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">
-                                  {row.location1 || "—"}
-                                </td>
-                                <td className="px-3 py-2 text-right tabular-nums">
-                                  {formatCount(row.qty)}
-                                </td>
-                                <td className="px-3 py-2">
-                                  <Badge
-                                    variant="outline"
-                                    className={cn("font-normal", meta.chip)}
-                                  >
-                                    {meta.label}
-                                    {row.app_dateaudit
-                                      ? ` · ${row.app_dateaudit}`
-                                      : ""}
-                                  </Badge>
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
+                      ) : (
+                        overview.rows.map((row) => {
+                          const meta = bucketMeta(row.bucket);
+                          return (
+                            <tr key={row.bcode}>
+                              <td className="px-3 py-2 font-mono text-xs font-semibold">
+                                {row.bcode}
+                              </td>
+                              <td className="max-w-[220px] truncate px-3 py-2 text-slate-700">
+                                {row.descr || "—"}
+                              </td>
+                              <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">
+                                {row.location1 || "—"}
+                              </td>
+                              <td className="px-3 py-2 text-right tabular-nums">
+                                {formatCount(row.qty)}
+                              </td>
+                              <td className="px-3 py-2">
+                                <Badge
+                                  variant="outline"
+                                  className={cn("font-normal", meta.chip)}
+                                >
+                                  {meta.label}
+                                  {row.app_dateaudit
+                                    ? ` · ${row.app_dateaudit}`
+                                    : ""}
+                                </Badge>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
 
-                  <div className="flex items-center justify-between gap-3 text-sm">
-                    <span className="text-muted-foreground">
-                      แสดง {formatCount(overview.rows.length)} จาก{" "}
-                      {formatCount(overview.row_total)}
-                    </span>
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={offset <= 0 || loading}
-                        onClick={() =>
-                          setOffset((o) => Math.max(0, o - PAGE_SIZE))
-                        }
-                      >
-                        ก่อนหน้า
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={
-                          loading || offset + PAGE_SIZE >= overview.row_total
-                        }
-                        onClick={() => setOffset((o) => o + PAGE_SIZE)}
-                      >
-                        ถัดไป
-                      </Button>
-                    </div>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-muted-foreground">
+                    แสดง {formatCount(overview.rows.length)} จาก{" "}
+                    {formatCount(overview.row_total)}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={offset <= 0 || loadingOverview}
+                      onClick={() =>
+                        setOffset((o) => Math.max(0, o - PAGE_SIZE))
+                      }
+                    >
+                      ก่อนหน้า
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={
+                        loadingOverview ||
+                        offset + PAGE_SIZE >= overview.row_total
+                      }
+                      onClick={() => setOffset((o) => o + PAGE_SIZE)}
+                    >
+                      ถัดไป
+                    </Button>
                   </div>
                 </div>
-              ) : null}
-            </>
-          )}
+              </>
+            ) : null}
+          </div>
         </section>
       ) : null}
 
       {tab === "lookup" ? (
         <section className="space-y-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <Label>สาขา</Label>
+              <Select
+                value={branch}
+                onValueChange={(v) => setBranch(v as StockAuditBranch)}
+              >
+                <SelectTrigger className="w-[120px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="HQ">HQ</SelectItem>
+                  <SelectItem value="SYP">SYP</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
           <form
             className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
