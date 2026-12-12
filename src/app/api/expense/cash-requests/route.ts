@@ -28,6 +28,7 @@ export async function GET() {
       returned_sum: number;
       linked_sum: number;
       remaining: number;
+      excess: number;
       expense_kinds: string[];
       over_cleared: boolean;
     }
@@ -45,6 +46,7 @@ export async function GET() {
           returned_sum: c.returned_sum,
           linked_sum: c.linked_sum,
           remaining: c.remaining,
+          excess: c.excess,
           expense_kinds: c.expense_kinds,
           over_cleared: c.over_cleared,
         },

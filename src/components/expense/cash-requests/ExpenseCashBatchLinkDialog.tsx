@@ -15,6 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   EXPENSE_CASH_EXPENSE_KIND_LABEL,
+  formatExpenseCashMoney,
+  formatExpenseCashOverClearDetails,
+  roundExpenseCashMoney,
   type ExpenseCashClearance,
   type ExpenseCashExpenseKind,
 } from "@/lib/expense/cash-request-clearance";
@@ -27,7 +30,12 @@ import { createClient } from "@/lib/supabase/client";
 
 type ClearanceSummary = Pick<
   ExpenseCashClearance,
-  "returned_sum" | "linked_sum" | "remaining" | "expense_kinds" | "over_cleared"
+  | "returned_sum"
+  | "linked_sum"
+  | "remaining"
+  | "excess"
+  | "expense_kinds"
+  | "over_cleared"
 >;
 
 type BillOption = { id: string; label: string; total: number };
@@ -62,9 +70,10 @@ export default function ExpenseCashBatchLinkDialog({
   const defaults = useMemo(() => {
     const next: Record<string, string> = {};
     for (const row of requests) {
-      const remaining =
-        clearanceById[row.id]?.remaining ?? (Number(row.amount) || 0);
-      next[row.id] = String(remaining > 0 ? remaining : 0);
+      const remaining = roundExpenseCashMoney(
+        clearanceById[row.id]?.remaining ?? (Number(row.amount) || 0)
+      );
+      next[row.id] = remaining > 0 ? String(remaining) : "0";
     }
     return next;
   }, [clearanceById, requests]);
@@ -148,7 +157,7 @@ export default function ExpenseCashBatchLinkDialog({
     }
     const payload = requests.map((row) => ({
       cash_request_id: row.id,
-      allocated_amount: Number(allocations[row.id] || 0),
+      allocated_amount: roundExpenseCashMoney(allocations[row.id] || 0),
     }));
     if (payload.some((p) => !(p.allocated_amount > 0))) {
       setError("ยอดเคลียร์ของทุกคำขอต้องมากกว่า 0");
@@ -171,11 +180,24 @@ export default function ExpenseCashBatchLinkDialog({
       });
       const json = await res.json();
       if (res.status === 409 && json.requires_over_clear_confirm) {
-        if (
-          window.confirm(
-            "บางคำขอยอดที่ลงเกินยอดค้างเคลียร์ ต้องการยืนยันลงเกินหรือไม่?"
-          )
-        ) {
+        const detail = formatExpenseCashOverClearDetails(
+          Array.isArray(json.over_cleared)
+            ? json.over_cleared.map(
+                (row: {
+                  short_code?: number;
+                  excess?: number;
+                  clearance?: { excess?: number };
+                }) => ({
+                  short_code: Number(row.short_code) || 0,
+                  excess: Number(row.excess ?? row.clearance?.excess) || 0,
+                })
+              )
+            : []
+        );
+        const message = detail
+          ? `บางคำขอยอดที่ลงเกินยอดค้างเคลียร์ (${detail}) ต้องการยืนยันลงเกินหรือไม่?`
+          : "บางคำขอยอดที่ลงเกินยอดค้างเคลียร์ ต้องการยืนยันลงเกินหรือไม่?";
+        if (window.confirm(message)) {
           await submit(true);
         }
         return;
@@ -277,8 +299,9 @@ export default function ExpenseCashBatchLinkDialog({
           </div>
           <ul className="max-h-48 space-y-2 overflow-y-auto">
             {requests.map((row) => {
-              const remaining =
-                clearanceById[row.id]?.remaining ?? (Number(row.amount) || 0);
+              const remaining = roundExpenseCashMoney(
+                clearanceById[row.id]?.remaining ?? (Number(row.amount) || 0)
+              );
               return (
                 <li
                   key={row.id}
@@ -290,8 +313,8 @@ export default function ExpenseCashBatchLinkDialog({
                       {row.requester_name || row.requester_line_user_id}
                     </div>
                     <div className="tabular-nums text-slate-500">
-                      เบิก {formatBahtNumber(row.amount)} · ค้าง{" "}
-                      {formatBahtNumber(remaining)}
+                      เบิก {formatExpenseCashMoney(row.amount)} · ค้าง{" "}
+                      {formatExpenseCashMoney(remaining)}
                     </div>
                   </div>
                   <Input

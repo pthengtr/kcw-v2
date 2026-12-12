@@ -25,6 +25,8 @@ export type ExpenseCashClearance = {
   returned_sum: number;
   linked_sum: number;
   remaining: number;
+  /** How much linked_sum exceeds net advance (amount - returns); 0 when not over. */
+  excess: number;
   expense_kinds: ExpenseCashExpenseKind[];
   over_cleared: boolean;
 };
@@ -35,6 +37,33 @@ export type ClearanceInput = {
   returned_sum?: number;
   links?: Array<{ allocated_amount: number; expense_kind?: string | null }>;
 };
+
+/** Round to satang (2dp) so float noise cannot false-trigger over-clear. */
+export function roundExpenseCashMoney(value: unknown): number {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+/** Format baht for clearance warnings (keeps satang; does not Math.round to integer). */
+export function formatExpenseCashMoney(value: unknown): string {
+  const n = roundExpenseCashMoney(value);
+  return n.toLocaleString("th-TH", {
+    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+/** Thai detail line: "#29 เกิน 50 บาท, #38 เกิน 10 บาท". */
+export function formatExpenseCashOverClearDetails(
+  items: Array<{ short_code: number; excess: number }>
+): string {
+  return items
+    .filter((item) => roundExpenseCashMoney(item.excess) > 0)
+    .map(
+      (item) =>
+        `#${item.short_code} เกิน ${formatExpenseCashMoney(item.excess)} บาท`
+    )
+    .join(", ");
+}
 
 export const EXPENSE_CASH_EXPENSE_KIND_LABEL: Record<
   ExpenseCashExpenseKind,
@@ -81,15 +110,20 @@ export function normalizeExpenseCashExpenseLink(
 export function computeExpenseCashClearance(
   input: ClearanceInput
 ): ExpenseCashClearance {
-  const amount = Number(input.amount) || 0;
-  const returned_sum = Math.max(0, Number(input.returned_sum) || 0);
-  const links = input.links ?? [];
-  const linked_sum = links.reduce(
-    (sum, link) => sum + (Number(link.allocated_amount) || 0),
-    0
+  const amount = roundExpenseCashMoney(input.amount);
+  const returned_sum = roundExpenseCashMoney(
+    Math.max(0, Number(input.returned_sum) || 0)
   );
-  const netAdvance = amount - returned_sum;
-  const remaining = Math.max(0, netAdvance - linked_sum);
+  const links = input.links ?? [];
+  const linked_sum = roundExpenseCashMoney(
+    links.reduce(
+      (sum, link) => sum + (Number(link.allocated_amount) || 0),
+      0
+    )
+  );
+  const netAdvance = roundExpenseCashMoney(amount - returned_sum);
+  const excess = roundExpenseCashMoney(Math.max(0, linked_sum - netAdvance));
+  const remaining = roundExpenseCashMoney(Math.max(0, netAdvance - linked_sum));
   const kinds = new Set<ExpenseCashExpenseKind>();
   for (const link of links) {
     const kind = normalizeExpenseCashExpenseKind(link.expense_kind);
@@ -101,8 +135,10 @@ export function computeExpenseCashClearance(
     returned_sum,
     linked_sum,
     remaining,
+    excess,
     expense_kinds: [...kinds].sort(),
-    over_cleared: linked_sum > netAdvance + 1e-9,
+    // Exact match (alloc === remaining) must not warn; satang rounding above.
+    over_cleared: excess > 0,
   };
 }
 
