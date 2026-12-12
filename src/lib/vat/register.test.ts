@@ -1119,6 +1119,26 @@ describe("vat register search and accounting use", () => {
     expect(filterVatRegisterRows(rows, { query: "B2607", kpi: "unpaid" })).toEqual([unused]);
   });
 
+  it("filters by accounting use: all / used / unused", () => {
+    const rows = [line, unused];
+    expect(filterVatRegisterRows(rows, { query: "", kpi: null })).toEqual(rows);
+    expect(filterVatRegisterRows(rows, { query: "", kpi: null, accountingUse: "ALL" })).toEqual(
+      rows
+    );
+    expect(filterVatRegisterRows(rows, { query: "", kpi: null, accountingUse: "USED" })).toEqual([
+      line,
+    ]);
+    expect(filterVatRegisterRows(rows, { query: "", kpi: null, accountingUse: "UNUSED" })).toEqual([
+      unused,
+    ]);
+    expect(
+      filterVatRegisterRows(rows, { query: "B2607", kpi: null, accountingUse: "UNUSED" })
+    ).toEqual([unused]);
+    expect(
+      filterVatRegisterRows(rows, { query: "B2607", kpi: null, accountingUse: "USED" })
+    ).toEqual([]);
+  });
+
   it("filters by inclusive bill_date range", () => {
     const early = { ...line, bill_date: "2026-11-01", bill_no: "A1" };
     const mid = { ...line, bill_date: "2026-11-15", bill_no: "A2" };

@@ -81,6 +81,7 @@ import {
   vatSheetSelectionHasAny,
   vatSheetSelectionIsAll,
   vatTracksPayment,
+  type VatAccountingUseFilter,
   type VatDocTrackKind,
   type VatExpenseImage,
   type VatFileKind,
@@ -132,6 +133,7 @@ type BranchFilter = "ALL" | "HQ" | "SYP";
 type SideFilter = "ALL" | VatRegisterSide;
 type ViewFilter = "BOOK" | "DOC" | "TRACK";
 type TrackKindFilter = "ALL" | VatDocTrackKind;
+type AccountingUseFilter = VatAccountingUseFilter;
 const PAGE_SIZE = 100;
 
 function readHiddenColumns(): VatRegisterColumnId[] {
@@ -262,6 +264,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   /** Date-range filters stay collapsed unless the user opens them. */
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [kpi, setKpi] = useState<VatRegisterKpiKey | null>(null);
+  const [accountingUse, setAccountingUse] = useState<AccountingUseFilter>("ALL");
   const [rows, setRows] = useState<VatRegisterRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -417,12 +420,23 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
     [tracking, datedRows, query]
   );
 
+  const accountingUseCounts = useMemo(() => {
+    let used = 0;
+    let unused = 0;
+    for (const row of datedRows) {
+      if (!vatRegisterMatchesQuery(row, query)) continue;
+      if (row.accounting_unused) unused += 1;
+      else used += 1;
+    }
+    return { used, unused, total: used + unused };
+  }, [datedRows, query]);
+
   const visible = useMemo(() => {
     if (tracking) {
       return filterVatDocTrackingRows(datedRows, { kind: trackKind, query });
     }
-    return filterVatRegisterRows(datedRows, { query, kpi });
-  }, [datedRows, query, kpi, tracking, trackKind]);
+    return filterVatRegisterRows(datedRows, { query, kpi, accountingUse });
+  }, [datedRows, query, kpi, accountingUse, tracking, trackKind]);
 
   const partyGroups = useMemo(
     () => (tracking ? groupVatRowsByParty(visible) : []),
@@ -431,7 +445,18 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 
   useEffect(() => {
     setPage(1);
-  }, [dateFrom, dateTo, uploadFrom, uploadTo, selectedSheets, query, kpi, trackKind, tracking]);
+  }, [
+    dateFrom,
+    dateTo,
+    uploadFrom,
+    uploadTo,
+    selectedSheets,
+    query,
+    kpi,
+    accountingUse,
+    trackKind,
+    tracking,
+  ]);
 
   const totals = useMemo(() => summarizeVatRegisterMoney(visible), [visible]);
   const hasMoreDateFilters = Boolean(dateFrom || dateTo || uploadFrom || uploadTo);
@@ -500,6 +525,12 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 
   function toggleKpi(key: VatRegisterKpiKey) {
     setKpi((current) => (current === key ? null : key));
+    setAccountingUse((current) => (current === "UNUSED" ? "ALL" : current));
+  }
+
+  function setAccountingUseFilter(next: AccountingUseFilter) {
+    setAccountingUse(next);
+    if (next === "UNUSED") setKpi(null);
   }
 
   function patchRow(lineKey: string, patch: Partial<VatRegisterRow>) {
@@ -660,6 +691,29 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
             />
           </label>
 
+          {tracking ? null : (
+            <FilterSegmented
+              label="การใช้บัญชี"
+              value={accountingUse}
+              onChange={(value) => setAccountingUseFilter(value as AccountingUseFilter)}
+              options={[
+                [
+                  "ALL",
+                  `ทั้งหมด (${accountingUseCounts.total.toLocaleString("th-TH")})`,
+                ],
+                [
+                  "USED",
+                  `บัญชีใช้ (${accountingUseCounts.used.toLocaleString("th-TH")})`,
+                ],
+                [
+                  "UNUSED",
+                  `บัญชีไม่ใช้ (${accountingUseCounts.unused.toLocaleString("th-TH")})`,
+                ],
+              ]}
+              wide
+            />
+          )}
+
           {tracking ? (
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
               <FilterSegmented
@@ -808,7 +862,10 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
             className="grid w-full grid-cols-2 gap-x-6 gap-y-1 text-sm sm:flex sm:w-auto sm:flex-wrap sm:justify-end"
             aria-label="ยอดรวมตามตัวกรอง"
           >
-            <SummaryFigure label="จำนวนรายการ" value={formatCount(totals.used)} />
+            <SummaryFigure
+              label="จำนวนรายการ"
+              value={formatCount(accountingUse === "UNUSED" ? totals.unused : totals.used)}
+            />
             <SummaryFigure label="มูลค่าก่อน VAT" value={formatBaht(totals.before, true)} amount={totals.before} />
             <SummaryFigure label="ภาษีมูลค่าเพิ่ม" value={formatBaht(totals.vat, true)} amount={totals.vat} />
             <SummaryFigure label="ยอดสุทธิ" value={formatBaht(totals.after, true)} amount={totals.after} strong />
@@ -917,12 +974,19 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           </div>
         ) : visible.length === 0 ? (
           <p className="py-10 text-center text-sm text-slate-500">
-            {emptyVatRegisterLabel(query, kpi, !hasSheetSelection)}
+            {emptyVatRegisterLabel(query, kpi, !hasSheetSelection, accountingUse)}
           </p>
         ) : (
           <>
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-              <p className="font-medium">{vatRegisterTotalLabel(totals.used, totals.unused)}</p>
+              <p className="font-medium">
+                <VatRegisterTotalLabel
+                  used={totals.used}
+                  unused={totals.unused}
+                  accountingUse={accountingUse}
+                  onShowUnused={() => setAccountingUseFilter("UNUSED")}
+                />
+              </p>
               <p className="mt-1 text-slate-700">
                 มูลค่า {formatBaht(totals.before, true)} · ภาษี {formatBaht(totals.vat, true)}
               </p>
@@ -1004,11 +1068,18 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       <div className="hidden min-w-0 max-w-full flex-col gap-2 md:flex">
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-slate-600">
-            {loading
-              ? "กำลังโหลด…"
-              : visible.length === 0
-                ? "0 รายการ"
-                : vatRegisterTotalLabel(totals.used, totals.unused)}
+            {loading ? (
+              "กำลังโหลด…"
+            ) : visible.length === 0 ? (
+              "0 รายการ"
+            ) : (
+              <VatRegisterTotalLabel
+                used={totals.used}
+                unused={totals.unused}
+                accountingUse={accountingUse}
+                onShowUnused={() => setAccountingUseFilter("UNUSED")}
+              />
+            )}
           </p>
           <div className="flex items-center gap-2">
             {visible.length > 0 ? (
@@ -1080,7 +1151,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
               ) : visible.length === 0 ? (
                 <tr>
                   <td colSpan={shownColumns.length + 1} className="px-3 py-10 text-center text-slate-500">
-                    {emptyVatRegisterLabel(query, kpi, !hasSheetSelection)}
+                    {emptyVatRegisterLabel(query, kpi, !hasSheetSelection, accountingUse)}
                   </td>
                 </tr>
               ) : (
@@ -1142,7 +1213,12 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
                       if (piece.type === "label") {
                         return (
                           <td key="label" className="px-3 py-2" colSpan={piece.span}>
-                            {vatRegisterTotalLabel(totals.used, totals.unused)}
+                            <VatRegisterTotalLabel
+                              used={totals.used}
+                              unused={totals.unused}
+                              accountingUse={accountingUse}
+                              onShowUnused={() => setAccountingUseFilter("UNUSED")}
+                            />
                           </td>
                         );
                       }
@@ -1360,19 +1436,58 @@ function PartyLines({ row }: { row: VatRegisterRow }) {
 function emptyVatRegisterLabel(
   query: string,
   kpi: VatRegisterKpiKey | null,
-  noSheetsSelected = false
+  noSheetsSelected = false,
+  accountingUse: AccountingUseFilter = "ALL"
 ): string {
   if (noSheetsSelected) return "เลือกประเภทเอกสารเพื่อแสดงรายการ";
   if (query.trim() && kpi) return "ไม่พบบิลในกลุ่มนี้";
   if (query.trim()) return "ไม่พบบิลที่ค้นหา";
   if (kpi) return "ไม่มีรายการในกลุ่มนี้";
+  if (accountingUse === "UNUSED") return "ไม่มีรายการที่บัญชีไม่ใช้";
+  if (accountingUse === "USED") return "ไม่มีรายการที่บัญชีใช้";
   return "ไม่มีรายการในเดือนนี้";
 }
 
-function vatRegisterTotalLabel(used: number, unused: number): string {
+function VatRegisterTotalLabel({
+  used,
+  unused,
+  accountingUse,
+  onShowUnused,
+}: {
+  used: number;
+  unused: number;
+  accountingUse: AccountingUseFilter;
+  onShowUnused?: () => void;
+}) {
+  if (accountingUse === "UNUSED") {
+    return <>บัญชีไม่ใช้ {unused.toLocaleString("th-TH")} รายการ</>;
+  }
+  if (accountingUse === "USED") {
+    return <>รวม {used.toLocaleString("th-TH")} รายการ</>;
+  }
   const usedLabel = `รวม ${used.toLocaleString("th-TH")} รายการ`;
-  if (unused === 0) return usedLabel;
-  return `${usedLabel} · ไม่รวม ${unused.toLocaleString("th-TH")} ที่บัญชีไม่ใช้`;
+  if (unused === 0) return <>{usedLabel}</>;
+  if (!onShowUnused) {
+    return (
+      <>
+        {usedLabel} · ไม่รวม {unused.toLocaleString("th-TH")} ที่บัญชีไม่ใช้
+      </>
+    );
+  }
+  return (
+    <>
+      {usedLabel}
+      {" · "}
+      <button
+        type="button"
+        className="font-medium text-amber-800 underline-offset-2 hover:underline"
+        title="แสดงเฉพาะรายการที่ติ๊กบัญชีไม่ใช้"
+        onClick={onShowUnused}
+      >
+        ไม่รวม {unused.toLocaleString("th-TH")} ที่บัญชีไม่ใช้
+      </button>
+    </>
+  );
 }
 
 function AccountingUnusedToggle({

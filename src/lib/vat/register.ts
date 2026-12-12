@@ -1110,9 +1110,13 @@ export function vatRegisterInUploadDateRange(
   return true;
 }
 
+/** List filter for the accounting-unused checkbox column. */
+export type VatAccountingUseFilter = "ALL" | "USED" | "UNUSED";
+
 /**
  * Search narrows the list. A status chip then keeps in-use lines in that group.
  * A search still returns unused lines, so a bill can be found and marked again.
+ * `accountingUse` further narrows to used / unused after search and KPI.
  */
 export function filterVatRegisterRows<T extends VatRegisterListRow>(
   rows: T[],
@@ -1123,6 +1127,7 @@ export function filterVatRegisterRows<T extends VatRegisterListRow>(
     dateTo?: string | null;
     uploadFrom?: string | null;
     uploadTo?: string | null;
+    accountingUse?: VatAccountingUseFilter | null;
   }
 ): T[] {
   const matched = rows.filter(
@@ -1132,13 +1137,20 @@ export function filterVatRegisterRows<T extends VatRegisterListRow>(
       vatRegisterMatchesQuery(row, input.query)
   );
   const kpi = input.kpi;
-  if (kpi == null) return matched;
-  const searching = input.query.trim() !== "";
-  return matched.filter(
-    (row) =>
-      (searching && row.accounting_unused) ||
-      (!row.accounting_unused && vatRegisterKpiMatch(row, kpi))
-  );
+  const afterKpi =
+    kpi == null
+      ? matched
+      : matched.filter((row) => {
+          const searching = input.query.trim() !== "";
+          return (
+            (searching && row.accounting_unused) ||
+            (!row.accounting_unused && vatRegisterKpiMatch(row, kpi))
+          );
+        });
+  const use = input.accountingUse ?? "ALL";
+  if (use === "USED") return afterKpi.filter((row) => !row.accounting_unused);
+  if (use === "UNUSED") return afterKpi.filter((row) => row.accounting_unused);
+  return afterKpi;
 }
 
 /** Counts and net amounts for the lines currently in view. */
