@@ -1,1 +1,2 @@
 5bede324cfa6f976ae8d58cbbc22a6c112354118 4290c994646d082dea2c352b0fc12357d78d96b5 Pannawit <pannawit@example.com> 1797122059 +0700	commit: support: รวมยอด KBANK QR จาก cloud_qr_payment ในสรุปรายเดือน
+4290c994646d082dea2c352b0fc12357d78d96b5 4290c994646d082dea2c352b0fc12357d78d96b5 Pannawit <pannawit@example.com> 1797141747 +0700	reset: moving to HEAD

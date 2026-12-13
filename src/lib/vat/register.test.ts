@@ -1184,6 +1184,34 @@ describe("vat register search and accounting use", () => {
     expect(filterVatRegisterRows(rows, { query: "B2607", kpi: "unpaid" })).toEqual([unused]);
   });
 
+  it("filters by accounting use without changing money totals rules", () => {
+    const rows = [line, unused];
+    expect(filterVatRegisterRows(rows, { query: "", kpi: null }).map((row) => row.bill_no)).toEqual([
+      "TD6901001",
+      "B2607-9",
+    ]);
+    expect(
+      filterVatRegisterRows(rows, { query: "", kpi: null, accountUse: "ALL" }).map(
+        (row) => row.bill_no
+      )
+    ).toEqual(["TD6901001", "B2607-9"]);
+    expect(
+      filterVatRegisterRows(rows, { query: "", kpi: null, accountUse: "USED" }).map(
+        (row) => row.bill_no
+      )
+    ).toEqual(["TD6901001"]);
+    expect(
+      filterVatRegisterRows(rows, { query: "", kpi: null, accountUse: "UNUSED" }).map(
+        (row) => row.bill_no
+      )
+    ).toEqual(["B2607-9"]);
+    expect(
+      summarizeVatRegisterMoney(
+        filterVatRegisterRows(rows, { query: "", kpi: null, accountUse: "UNUSED" })
+      )
+    ).toEqual({ before: 0, vat: 0, after: 0, used: 0, unused: 1 });
+  });
+
   it("filters by inclusive bill_date range", () => {
     const early = { ...line, bill_date: "2026-11-01", bill_no: "A1" };
     const mid = { ...line, bill_date: "2026-11-15", bill_no: "A2" };
