@@ -96,6 +96,9 @@ describe("Tiger Pay query schema usage", () => {
     expect(queries).toContain('.gte("updated_at"');
     expect(queries).toContain("getTigerPayKbankQrMonthSum");
     expect(queries).toContain('.eq("payment_type", "qr")');
+    expect(queries).toContain('.from("cloud_qr_payment")');
+    expect(queries).toContain("mergeKbankQrMonthPaid");
+    expect(queries).toContain('.gte("paid_at"');
   });
 
   it("exposes daily and hopper-command API routes", () => {

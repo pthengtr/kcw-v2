@@ -15,6 +15,7 @@ import {
   isExpenseCashReturnAttempt,
   isExpenseCashVoucher,
   mapCashSnapshot,
+  mergeKbankQrMonthPaid,
   rollupTigerPayDay,
   sumKbankQrPaid,
   voucherCashMoved,
@@ -953,6 +954,42 @@ describe("KBANK QR month total", () => {
       ])
     ).toEqual({ total: 120.6, count: 3 });
     expect(formatThaiMonth("2026-09")).toContain("2569");
+  });
+
+  it("merges cloud QR paid amounts and skips refs already on Tiger QR", () => {
+    expect(
+      mergeKbankQrMonthPaid({
+        tigerRows: [
+          {
+            total_pay: "100",
+            amount: "100",
+            payment_no: "PA-TIGER",
+            ref_no_1: "REF-SHARED",
+            ref_no_2: null,
+          },
+        ],
+        cloudRows: [
+          {
+            paid_amount: "250.35",
+            amount: "250.35",
+            ref1: "QRTS-CLOUD",
+            ref2: "QRTS-CLOUD",
+          },
+          {
+            paid_amount: "999",
+            amount: "999",
+            ref1: "REF-SHARED",
+            ref2: "REF-SHARED",
+          },
+          {
+            paid_amount: null,
+            amount: "40",
+            ref1: "QRTS-FALLBACK",
+            ref2: null,
+          },
+        ],
+      })
+    ).toEqual({ total: 390.35, count: 3 });
   });
 });
 

@@ -375,6 +375,53 @@ export function sumKbankQrPaid(
   return { total: roundMoney(total), count: rows.length };
 }
 
+type KbankQrTigerRow = {
+  total_pay?: string | number | null;
+  amount?: string | number | null;
+  payment_no?: string | null;
+  ref_no_1?: string | null;
+  ref_no_2?: string | null;
+};
+
+type KbankQrCloudRow = {
+  paid_amount?: string | number | null;
+  amount?: string | number | null;
+  ref1?: string | null;
+  ref2?: string | null;
+};
+
+/**
+ * Monthly KBANK QR total = Tiger box `qr` + BackOffice `cloud_qr_payment`.
+ * Skip cloud rows whose ref1/ref2 already appear on a Tiger QR so the bank
+ * API ceiling check does not double-count the same settlement.
+ */
+export function mergeKbankQrMonthPaid(input: {
+  tigerRows: KbankQrTigerRow[];
+  cloudRows: KbankQrCloudRow[];
+}): Pick<TigerPayKbankQrMonth, "total" | "count"> {
+  const tigerRefs = new Set<string>();
+  for (const row of input.tigerRows) {
+    for (const ref of [row.payment_no, row.ref_no_1, row.ref_no_2]) {
+      const value = (ref ?? "").trim();
+      if (value) tigerRefs.add(value);
+    }
+  }
+  const cloudOnly = input.cloudRows.filter((row) => {
+    for (const ref of [row.ref1, row.ref2]) {
+      const value = (ref ?? "").trim();
+      if (value && tigerRefs.has(value)) return false;
+    }
+    return true;
+  });
+  return sumKbankQrPaid([
+    ...input.tigerRows,
+    ...cloudOnly.map((row) => ({
+      total_pay: row.paid_amount,
+      amount: row.amount,
+    })),
+  ]);
+}
+
 function money(value: unknown): number {
   const n = asNumber(value);
   return n == null ? 0 : n;
