@@ -60,6 +60,8 @@ import {
   resolveVatReceiptDate,
   vatAccountingMonth,
   vatBillDrill,
+  vatCanSetDocMonth,
+  VAT_DOC_MONTH_REQUIRES_INVOICE,
   VAT_DOC_TRACK_FROM,
   vatDocTrackingManualOnly,
   vatDocTrackingOutstanding,
@@ -1861,6 +1863,11 @@ function LineDialog({
 
   async function saveDocMonth() {
     if (!row) return;
+    const nextDocMonth = docMonth || null;
+    if (!vatCanSetDocMonth(row, nextDocMonth)) {
+      setMessage(VAT_DOC_MONTH_REQUIRES_INVOICE);
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
@@ -1875,7 +1882,7 @@ function LineDialog({
           billDate: row.bill_date,
           sourceRef: row.source_ref,
           reportMonth: row.report_month,
-          docMonth: docMonth || null,
+          docMonth: nextDocMonth,
         }),
       });
       const json = (await res.json()) as {
@@ -2341,6 +2348,13 @@ function LineDialog({
                   <span className="text-[11px] text-slate-500">
                     จากใบกำกับเท่านั้น — ใบเสร็จไม่เปลี่ยนเดือนเอกสาร
                   </span>
+                  {row.side === "purchase" &&
+                  docMonth &&
+                  !vatCanSetDocMonth(row, docMonth) ? (
+                    <span className="text-[11px] text-amber-700">
+                      {VAT_DOC_MONTH_REQUIRES_INVOICE}
+                    </span>
+                  ) : null}
                 </label>
                 {vatRequiresReceipt(row.sheet) ? (
                   <label className="grid gap-1 text-sm">
