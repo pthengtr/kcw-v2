@@ -556,6 +556,38 @@ export function vatInvoiceCount(row: VatInvoiceCountRow): number {
   return row.invoice_count + vatExpenseInvoiceImages(row);
 }
 
+/**
+ * Purchase tax invoice for DOC month: uploaded invoice files, online-fee expense
+ * images, or general expense images staff marked as the invoice.
+ */
+export function vatPurchaseHasTaxInvoice(row: VatInvoiceCountRow): boolean {
+  return vatInvoiceCount(row) > 0;
+}
+
+export const VAT_DOC_MONTH_REQUIRES_INVOICE =
+  "ยังไม่มีใบกำกับภาษี — อัปโหลดหรือยืนยันรูปเป็นใบกำกับก่อนตั้งเดือนส่งบัญชี";
+
+/** Explicit DOC month is allowed for sales always; purchase needs a tax invoice. Clearing is always ok. */
+export function vatCanSetDocMonth(
+  row: { side: string } & VatInvoiceCountRow,
+  docMonth: string | null | undefined
+): boolean {
+  if (!docMonth) return true;
+  if (row.side !== "purchase") return true;
+  return vatPurchaseHasTaxInvoice(row);
+}
+
+/**
+ * DOC view / Excel ส่งบัญชี: purchase lines without a tax invoice stay out
+ * (even when doc_month was set by hand). Sales unchanged.
+ */
+export function vatIncludeInAccountingBook(
+  row: { side: string } & VatInvoiceCountRow
+): boolean {
+  if (row.side !== "purchase") return true;
+  return vatPurchaseHasTaxInvoice(row);
+}
+
 /** Document column text: invoices (uploaded or original images), else unused original images, else none. */
 export function vatInvoiceLabel(row: VatInvoiceCountRow): string {
   const invoices = vatInvoiceCount(row);

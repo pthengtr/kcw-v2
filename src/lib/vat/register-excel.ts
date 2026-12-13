@@ -232,6 +232,8 @@ function round2(value: number): number {
  * same sequence-preserving idea as canceled SIMAS bills in notebook 32.
  */
 function includeInExcelBook(row: VatRegisterRow): boolean {
+  // DOC export already drops purchase-without-invoice via fetchVatRegister;
+  // BOOK export still lists those lines (they belong on the bill-month book).
   if (!row.accounting_unused) return true;
   return Boolean(row.full_invoice_docno?.trim());
 }

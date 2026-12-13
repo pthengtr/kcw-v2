@@ -6,8 +6,12 @@ import {
   findVatDocMonthSyncTargets,
   findVatRegisterLine,
   normalizeVatDocMonth,
+  purchaseLineHasTaxInvoice,
 } from "@/lib/vat/register-queries";
-import { vatLineKey } from "@/lib/vat/register";
+import {
+  VAT_DOC_MONTH_REQUIRES_INVOICE,
+  vatLineKey,
+} from "@/lib/vat/register";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const LINE_KEY = /^[a-f0-9]{32}$/;
@@ -69,6 +73,16 @@ export async function PATCH(
     );
     if (!line) {
       return NextResponse.json({ error: "Line not found" }, { status: 404 });
+    }
+
+    if (
+      docMonth &&
+      !(await purchaseLineHasTaxInvoice(supabase, line))
+    ) {
+      return NextResponse.json(
+        { error: VAT_DOC_MONTH_REQUIRES_INVOICE },
+        { status: 400 }
+      );
     }
 
     const targets = await findVatDocMonthSyncTargets(

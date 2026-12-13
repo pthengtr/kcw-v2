@@ -22,12 +22,16 @@ import {
   toggleVatSheetSelection,
   vatBillDrill,
   vatLineKey,
+  vatCanSetDocMonth,
+  VAT_DOC_MONTH_REQUIRES_INVOICE,
   vatDocumentsComplete,
   vatDocTrackingOutstanding,
   vatDocTrackingMonthWindows,
+  vatIncludeInAccountingBook,
   vatInvoiceCount,
   vatInvoiceLabel,
   vatInvoiceOutstanding,
+  vatPurchaseHasTaxInvoice,
   vatReceiptOutstanding,
   filterVatDocTrackingRows,
   groupVatRowsByParty,
@@ -1051,6 +1055,67 @@ describe("expense images as documents", () => {
     expect(summary.missingInvoices).toBe(1);
     expect(summary.complete).toBe(1);
     expect(summary.completePct).toBe(50);
+  });
+});
+
+describe("DOC month requires purchase tax invoice", () => {
+  const general = {
+    side: "purchase",
+    invoice_count: 0,
+    expense_image_count: 1,
+    expense_images_as_invoice: false,
+    expense_invoice_image_count: 0,
+  };
+
+  it("treats uploads, online fees, and picked images as tax invoices", () => {
+    expect(vatPurchaseHasTaxInvoice({ invoice_count: 1 })).toBe(true);
+    expect(
+      vatPurchaseHasTaxInvoice({
+        invoice_count: 0,
+        expense_image_count: 2,
+        expense_images_as_invoice: true,
+      })
+    ).toBe(true);
+    expect(
+      vatPurchaseHasTaxInvoice({
+        invoice_count: 0,
+        expense_image_count: 2,
+        expense_invoice_image_count: 1,
+      })
+    ).toBe(true);
+    expect(vatPurchaseHasTaxInvoice(general)).toBe(false);
+  });
+
+  it("blocks setting DOC month on purchase without a tax invoice", () => {
+    expect(vatCanSetDocMonth(general, null)).toBe(true);
+    expect(vatCanSetDocMonth(general, "")).toBe(true);
+    expect(vatCanSetDocMonth(general, "2026-11")).toBe(false);
+    expect(
+      vatCanSetDocMonth({ ...general, side: "sales" }, "2026-11")
+    ).toBe(true);
+    expect(
+      vatCanSetDocMonth(
+        { ...general, expense_images_as_invoice: true },
+        "2026-11"
+      )
+    ).toBe(true);
+    expect(VAT_DOC_MONTH_REQUIRES_INVOICE).toMatch(/ใบกำกับ/);
+  });
+
+  it("keeps purchase without tax invoice out of the accounting book", () => {
+    expect(vatIncludeInAccountingBook(general)).toBe(false);
+    expect(
+      vatIncludeInAccountingBook({ ...general, invoice_count: 1 })
+    ).toBe(true);
+    expect(
+      vatIncludeInAccountingBook({
+        ...general,
+        expense_images_as_invoice: true,
+      })
+    ).toBe(true);
+    expect(
+      vatIncludeInAccountingBook({ ...general, side: "sales" })
+    ).toBe(true);
   });
 });
 

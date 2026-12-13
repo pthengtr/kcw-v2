@@ -17,7 +17,9 @@ import {
   VAT_DOC_TRACK_RECEIPT_LOOKBACK,
   vatDocTrackingMonthWindows,
   vatDocTrackingOutstanding,
+  vatIncludeInAccountingBook,
   vatLineKey,
+  vatPurchaseHasTaxInvoice,
   type IssuedFullInvoice,
   type VatPaidStatus,
   type VatRegisterRow,
@@ -148,8 +150,10 @@ export async function fetchVatRegister(
   const enriched = await attachExpenseImages(supabase, withInvoices);
   if (basis !== "accounting") return enriched;
   // After TAD↔TO enrich, accounting_month may move to the TAD bill month.
+  // Purchase lines still need a tax invoice (upload / online fee / picked image).
   const want = input.monthStart.slice(0, 7);
   return enriched.filter((row) => {
+    if (!vatIncludeInAccountingBook(row)) return false;
     const acct = row.accounting_month?.slice(0, 7) ?? row.doc_month?.slice(0, 7);
     if (!acct) return true;
     return acct === want;
@@ -400,7 +404,7 @@ function chunk<T>(items: T[], size: number): T[][] {
  */
 async function fetchExpenseInvoicePicks(
   supabase: SupabaseClient,
-  rows: VatRegisterRow[]
+  rows: Array<{ line_key: string }>
 ): Promise<Map<string, number>> {
   const picked = new Map<string, number>();
   const keys = [...new Set(rows.map((row) => row.line_key))];
@@ -515,6 +519,70 @@ async function attachExpenseImages(
     console.error("vat register attachExpenseImages", error);
     return rows;
   }
+}
+
+/**
+ * Whether a purchase register line currently has a tax invoice for DOC month.
+ * Sales always true. Uses vat_line_files plus expense image rules (online / picked).
+ */
+export async function purchaseLineHasTaxInvoice(
+  supabase: SupabaseClient,
+  line: {
+    side: string;
+    line_key: string;
+    source?: string | null;
+    source_ref?: string | null;
+  }
+): Promise<boolean> {
+  if (line.side !== "purchase") return true;
+
+  const { count, error } = await supabase
+    .schema("ops")
+    .from("vat_line_files")
+    .select("id", { count: "exact", head: true })
+    .eq("line_key", line.line_key)
+    .eq("kind", "invoice");
+  if (error) throw error;
+  if ((count ?? 0) > 0) return true;
+
+  if (line.source !== "expense" || !line.source_ref) return false;
+
+  const ref = line.source_ref;
+  const { data: receipt, error: receiptError } = await supabase
+    .from("expense_receipt")
+    .select("receipt_uuid, has_images, payment_method:payment_uuid(payment_description)")
+    .eq("receipt_uuid", ref)
+    .maybeSingle();
+  if (receiptError) throw receiptError;
+  if (!receipt || receipt.has_images === false) return false;
+
+  const method = Array.isArray(receipt.payment_method)
+    ? receipt.payment_method[0]
+    : receipt.payment_method;
+  const online = isOnlineFeeDeductionPayment(
+    (method ?? null) as { payment_description?: string | null } | null
+  );
+
+  const { data: counts, error: countError } = await supabase.rpc(
+    "fn_vat_expense_image_counts",
+    { p_receipt_uuids: [ref] }
+  );
+  if (countError) throw countError;
+  const imageCount = asNumber(
+    (counts as Record<string, unknown>[] | null)?.[0]?.image_count
+  );
+  if (imageCount <= 0) return false;
+  if (online) return true;
+
+  const picked = await fetchExpenseInvoicePicks(supabase, [
+    { line_key: line.line_key },
+  ]);
+  return vatPurchaseHasTaxInvoice({
+    invoice_count: 0,
+    expense_image_count: imageCount,
+    expense_images_as_invoice: false,
+    expense_invoice_image_count: picked.get(line.line_key) ?? 0,
+  });
 }
 
 async function attachFullInvoices(
