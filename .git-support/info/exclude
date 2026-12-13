@@ -1,0 +1,9 @@
+.git-support/
+.git-local/
+.local-git/
+.kpi-git/
+.git/
+node_modules/
+.next/
+npm-cache/
+.write-test

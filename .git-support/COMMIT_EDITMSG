@@ -1,0 +1,4 @@
+fix(vat-register): block DOC month for purchase without tax invoice
+
+Prevent purchase lines that only have general expense photos from entering
+the accounting (ส่งบัญชี) view or Excel when doc_month was set by hand.
