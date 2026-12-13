@@ -83,6 +83,7 @@ import {
   vatSheetSelectionHasAny,
   vatSheetSelectionIsAll,
   vatTracksPayment,
+  type VatAccountUseFilter,
   type VatDocTrackKind,
   type VatExpenseImage,
   type VatFileKind,
@@ -261,8 +262,10 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const [trackKind, setTrackKind] = useState<TrackKindFilter>("ALL");
   const [selectedSheets, setSelectedSheets] = useState<VatSheetSelection>("ALL");
   const [kpiOpen, setKpiOpen] = useState(true);
-  /** Date-range filters stay collapsed unless the user opens them. */
+  /** Date-range / accounting-use filters stay collapsed unless the user opens them. */
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
+  /** ALL = show both; USED / UNUSED narrow by accounting_unused checkbox. */
+  const [accountUse, setAccountUse] = useState<VatAccountUseFilter>("ALL");
   const [kpi, setKpi] = useState<VatRegisterKpiKey | null>(null);
   const [rows, setRows] = useState<VatRegisterRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -423,8 +426,8 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
     if (tracking) {
       return filterVatDocTrackingRows(datedRows, { kind: trackKind, query });
     }
-    return filterVatRegisterRows(datedRows, { query, kpi });
-  }, [datedRows, query, kpi, tracking, trackKind]);
+    return filterVatRegisterRows(datedRows, { query, kpi, accountUse });
+  }, [datedRows, query, kpi, accountUse, tracking, trackKind]);
 
   const partyGroups = useMemo(
     () => (tracking ? groupVatRowsByParty(visible) : []),
@@ -433,14 +436,53 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 
   useEffect(() => {
     setPage(1);
-  }, [dateFrom, dateTo, uploadFrom, uploadTo, selectedSheets, query, kpi, trackKind, tracking]);
+  }, [
+    dateFrom,
+    dateTo,
+    uploadFrom,
+    uploadTo,
+    accountUse,
+    selectedSheets,
+    query,
+    kpi,
+    trackKind,
+    tracking,
+  ]);
 
   const totals = useMemo(() => summarizeVatRegisterMoney(visible), [visible]);
-  const hasMoreDateFilters = Boolean(dateFrom || dateTo || uploadFrom || uploadTo);
-  const moreDateFilterSummary = useMemo(
-    () => describeMoreDateFilters({ dateFrom, dateTo, uploadFrom, uploadTo }),
-    [dateFrom, dateTo, uploadFrom, uploadTo]
+  const moreFilterCount = useMemo(() => {
+    let count = 0;
+    if (accountUse !== "ALL") count += 1;
+    if (dateFrom || dateTo) count += 1;
+    if (uploadFrom || uploadTo) count += 1;
+    return count;
+  }, [accountUse, dateFrom, dateTo, uploadFrom, uploadTo]);
+  const hasMoreFilters = moreFilterCount > 0;
+  const moreFilterSummary = useMemo(
+    () =>
+      describeMoreFilters({
+        accountUse,
+        dateFrom,
+        dateTo,
+        uploadFrom,
+        uploadTo,
+      }),
+    [accountUse, dateFrom, dateTo, uploadFrom, uploadTo]
   );
+
+  function clearMoreFilters() {
+    setAccountUse("ALL");
+    setDateFrom("");
+    setDateTo("");
+    setUploadFrom("");
+    setUploadTo("");
+  }
+
+  function showAccountingUnusedRows() {
+    setAccountUse("UNUSED");
+    setKpi(null);
+    setMoreFiltersOpen(true);
+  }
   const pageCount = useMemo(
     () => Math.max(1, Math.ceil(visible.length / PAGE_SIZE)),
     [visible]
@@ -708,6 +750,11 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
               onClick={() => setMoreFiltersOpen((open) => !open)}
             >
               ตัวกรองเพิ่มเติม
+              {hasMoreFilters ? (
+                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-amber-900 ring-1 ring-amber-200">
+                  {moreFilterCount}
+                </span>
+              ) : null}
               <ChevronDown
                 className={cn(
                   "h-4 w-4 text-slate-500 transition-transform",
@@ -715,77 +762,94 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
                 )}
               />
             </button>
-            {hasMoreDateFilters ? (
+            {hasMoreFilters ? (
               <span className="inline-flex flex-wrap items-center gap-2 text-xs text-amber-800">
-                <span className="rounded-full bg-amber-50 px-2 py-0.5 ring-1 ring-amber-200">
-                  กำลังกรองวันที่
-                </span>
-                <span className="text-slate-600">{moreDateFilterSummary}</span>
+                <span className="text-slate-600">{moreFilterSummary}</span>
                 <button
                   type="button"
                   className="font-medium text-slate-700 underline-offset-2 hover:underline"
-                  onClick={() => {
-                    setDateFrom("");
-                    setDateTo("");
-                    setUploadFrom("");
-                    setUploadTo("");
-                  }}
+                  onClick={clearMoreFilters}
                 >
-                  ล้าง
+                  ล้างตัวกรองเพิ่มเติม
                 </button>
               </span>
             ) : null}
           </div>
           {moreFiltersOpen ? (
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <fieldset className="grid grid-cols-1 gap-3 rounded-lg border border-slate-100 bg-slate-50/60 p-3 sm:col-span-2 sm:grid-cols-2">
+            <div className="mt-3 flex flex-col gap-3">
+              <FilterSegmented
+                label="บัญชีใช้"
+                value={accountUse}
+                onChange={(value) => setAccountUse(value as VatAccountUseFilter)}
+                options={[
+                  ["ALL", "ทั้งหมด"],
+                  ["USED", "บัญชีใช้"],
+                  ["UNUSED", "บัญชีไม่ใช้"],
+                ]}
+              />
+              <fieldset className="rounded-lg border border-slate-100 bg-slate-50/60 p-3">
                 <legend className="px-1 text-xs font-medium text-slate-600">วันที่บิล</legend>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="text-slate-600">จาก</span>
-                  <Input
-                    type="date"
-                    value={dateFrom}
-                    max={dateTo || undefined}
-                    onChange={(event) => setDateFrom(event.target.value)}
-                    className="w-full bg-white"
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="text-slate-600">ถึง</span>
-                  <Input
-                    type="date"
-                    value={dateTo}
-                    min={dateFrom || undefined}
-                    onChange={(event) => setDateTo(event.target.value)}
-                    className="w-full bg-white"
-                  />
-                </label>
+                <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span className="text-slate-600">จาก</span>
+                    <Input
+                      type="date"
+                      value={dateFrom}
+                      max={dateTo || undefined}
+                      onChange={(event) => setDateFrom(event.target.value)}
+                      className="w-full bg-white"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span className="text-slate-600">ถึง</span>
+                    <Input
+                      type="date"
+                      value={dateTo}
+                      min={dateFrom || undefined}
+                      onChange={(event) => setDateTo(event.target.value)}
+                      className="w-full bg-white"
+                    />
+                  </label>
+                </div>
               </fieldset>
-              <fieldset className="grid grid-cols-1 gap-3 rounded-lg border border-slate-100 bg-slate-50/60 p-3 sm:col-span-2 sm:grid-cols-2">
+              <fieldset className="rounded-lg border border-slate-100 bg-slate-50/60 p-3">
                 <legend className="px-1 text-xs font-medium text-slate-600">
                   วันที่อัปโหลด
                 </legend>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="text-slate-600">จาก</span>
-                  <Input
-                    type="date"
-                    value={uploadFrom}
-                    max={uploadTo || undefined}
-                    onChange={(event) => setUploadFrom(event.target.value)}
-                    className="w-full bg-white"
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="text-slate-600">ถึง</span>
-                  <Input
-                    type="date"
-                    value={uploadTo}
-                    min={uploadFrom || undefined}
-                    onChange={(event) => setUploadTo(event.target.value)}
-                    className="w-full bg-white"
-                  />
-                </label>
+                <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span className="text-slate-600">จาก</span>
+                    <Input
+                      type="date"
+                      value={uploadFrom}
+                      max={uploadTo || undefined}
+                      onChange={(event) => setUploadFrom(event.target.value)}
+                      className="w-full bg-white"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span className="text-slate-600">ถึง</span>
+                    <Input
+                      type="date"
+                      value={uploadTo}
+                      min={uploadFrom || undefined}
+                      onChange={(event) => setUploadTo(event.target.value)}
+                      className="w-full bg-white"
+                    />
+                  </label>
+                </div>
               </fieldset>
+              {hasMoreFilters ? (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    className="text-sm font-medium text-slate-700 underline-offset-2 hover:underline"
+                    onClick={clearMoreFilters}
+                  >
+                    ล้างตัวกรองเพิ่มเติม
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -924,7 +988,13 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
         ) : (
           <>
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-              <p className="font-medium">{vatRegisterTotalLabel(totals.used, totals.unused)}</p>
+              <p className="font-medium">
+                <VatRegisterTotalLabel
+                  used={totals.used}
+                  unused={totals.unused}
+                  onShowUnused={showAccountingUnusedRows}
+                />
+              </p>
               <p className="mt-1 text-slate-700">
                 มูลค่า {formatBaht(totals.before, true)} · ภาษี {formatBaht(totals.vat, true)}
               </p>
@@ -1006,11 +1076,17 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       <div className="hidden min-w-0 max-w-full flex-col gap-2 md:flex">
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-slate-600">
-            {loading
-              ? "กำลังโหลด…"
-              : visible.length === 0
-                ? "0 รายการ"
-                : vatRegisterTotalLabel(totals.used, totals.unused)}
+            {loading ? (
+              "กำลังโหลด…"
+            ) : visible.length === 0 ? (
+              "0 รายการ"
+            ) : (
+              <VatRegisterTotalLabel
+                used={totals.used}
+                unused={totals.unused}
+                onShowUnused={showAccountingUnusedRows}
+              />
+            )}
           </p>
           <div className="flex items-center gap-2">
             {visible.length > 0 ? (
@@ -1144,7 +1220,11 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
                       if (piece.type === "label") {
                         return (
                           <td key="label" className="px-3 py-2" colSpan={piece.span}>
-                            {vatRegisterTotalLabel(totals.used, totals.unused)}
+                            <VatRegisterTotalLabel
+                              used={totals.used}
+                              unused={totals.unused}
+                              onShowUnused={showAccountingUnusedRows}
+                            />
                           </td>
                         );
                       }
@@ -1371,10 +1451,41 @@ function emptyVatRegisterLabel(
   return "ไม่มีรายการในเดือนนี้";
 }
 
-function vatRegisterTotalLabel(used: number, unused: number): string {
+function VatRegisterTotalLabel({
+  used,
+  unused,
+  onShowUnused,
+}: {
+  used: number;
+  unused: number;
+  onShowUnused?: () => void;
+}) {
   const usedLabel = `รวม ${used.toLocaleString("th-TH")} รายการ`;
-  if (unused === 0) return usedLabel;
-  return `${usedLabel} · ไม่รวม ${unused.toLocaleString("th-TH")} ที่บัญชีไม่ใช้`;
+  if (unused === 0) return <>{usedLabel}</>;
+  const unusedLabel = `ไม่รวม ${unused.toLocaleString("th-TH")} ที่บัญชีไม่ใช้`;
+  if (!onShowUnused) {
+    return (
+      <>
+        {usedLabel} · {unusedLabel}
+      </>
+    );
+  }
+  return (
+    <>
+      {usedLabel} ·{" "}
+      <button
+        type="button"
+        className="font-medium text-amber-800 underline decoration-amber-300 underline-offset-2 hover:text-amber-950"
+        title="แสดงเฉพาะรายการที่ติ๊กบัญชีไม่ใช้"
+        onClick={(event) => {
+          event.stopPropagation();
+          onShowUnused();
+        }}
+      >
+        {unusedLabel}
+      </button>
+    </>
+  );
 }
 
 function AccountingUnusedToggle({
@@ -1577,13 +1688,16 @@ function FilterRadio({
   );
 }
 
-function describeMoreDateFilters(input: {
+function describeMoreFilters(input: {
+  accountUse: VatAccountUseFilter;
   dateFrom: string;
   dateTo: string;
   uploadFrom: string;
   uploadTo: string;
 }): string {
   const parts: string[] = [];
+  if (input.accountUse === "USED") parts.push("บัญชีใช้");
+  if (input.accountUse === "UNUSED") parts.push("บัญชีไม่ใช้");
   if (input.dateFrom || input.dateTo) {
     parts.push(`วันที่บิล ${formatOptionalDateRange(input.dateFrom, input.dateTo)}`);
   }
