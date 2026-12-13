@@ -4,7 +4,7 @@ import {
   bangkokMonthWindow,
   mapCashSnapshot,
   mapDailyClose,
-  sumKbankQrPaid,
+  mergeKbankQrMonthPaid,
   type TigerPayCashSnapshot,
   type TigerPayDailyClose,
   type TigerPayExternalTransferRow,
@@ -627,43 +627,101 @@ export async function getCashCommand(
 
 const KBANK_QR_PAGE = 1000;
 
+type KbankQrTigerQueryRow = {
+  total_pay: string | number | null;
+  amount: string | number | null;
+  payment_no: string | null;
+  ref_no_1: string | null;
+  ref_no_2: string | null;
+};
+
+type KbankQrCloudQueryRow = {
+  paid_amount: string | number | null;
+  amount: string | number | null;
+  ref1: string | null;
+  ref2: string | null;
+};
+
+async function listKbankQrTigerRowsForMonth(
+  supabase: SupabaseClient,
+  input: { shopCode: string; fromIso: string; toIso: string }
+): Promise<KbankQrTigerQueryRow[]> {
+  const rows: KbankQrTigerQueryRow[] = [];
+  for (let page = 0; page < 20; page += 1) {
+    const from = page * KBANK_QR_PAGE;
+    const { data, error } = await tigerPay(supabase)
+      .from("payment_transaction")
+      .select("total_pay,amount,payment_no,ref_no_1,ref_no_2")
+      .eq("shop_code", input.shopCode)
+      .eq("payment_type", "qr")
+      .eq("status", "success")
+      .gte("tiger_created_at", input.fromIso)
+      .lt("tiger_created_at", input.toIso)
+      .order("tiger_payment_id", { ascending: true })
+      .range(from, from + KBANK_QR_PAGE - 1);
+    if (error) throw new Error(error.message);
+    const batch = (data ?? []) as KbankQrTigerQueryRow[];
+    rows.push(...batch);
+    if (batch.length < KBANK_QR_PAGE) break;
+  }
+  return rows;
+}
+
 /**
- * Successful Tiger Pay `qr` payments in the Bangkok month of `date`.
- * Companion creates those with paymentGateway KBANK; PromptPay and cash
- * are excluded so this can be checked against the bank QR API limit.
+ * Successful BackOffice cloud QR rows settled in the Bangkok month window.
+ * Uses paid_at (actual settlement), status C only — cancelled / failed omitted.
+ */
+async function listKbankQrCloudRowsForMonth(
+  supabase: SupabaseClient,
+  input: { fromIso: string; toIso: string }
+): Promise<KbankQrCloudQueryRow[]> {
+  const rows: KbankQrCloudQueryRow[] = [];
+  for (let page = 0; page < 20; page += 1) {
+    const from = page * KBANK_QR_PAGE;
+    const { data, error } = await tigerPay(supabase)
+      .from("cloud_qr_payment")
+      .select("paid_amount,amount,ref1,ref2")
+      .eq("status", "C")
+      .not("paid_at", "is", null)
+      .gte("paid_at", input.fromIso)
+      .lt("paid_at", input.toIso)
+      .order("paid_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + KBANK_QR_PAGE - 1);
+    if (error) throw new Error(error.message);
+    const batch = (data ?? []) as KbankQrCloudQueryRow[];
+    rows.push(...batch);
+    if (batch.length < KBANK_QR_PAGE) break;
+  }
+  return rows;
+}
+
+/**
+ * Successful KBANK QR settlements in the Bangkok month of `date`.
+ * Includes Tiger box `qr` (paymentGateway KBANK) and BackOffice
+ * `cloud_qr_payment`, deduped by ref so the bank API limit check is accurate.
  */
 export async function getTigerPayKbankQrMonthSum(
   supabase: SupabaseClient,
   input: { date: string; shopCode: string }
 ): Promise<TigerPayKbankQrMonth> {
   const window = bangkokMonthWindow(input.date);
-  const rows: Array<{
-    total_pay: string | number | null;
-    amount: string | number | null;
-  }> = [];
+  const [tigerRows, cloudRows] = await Promise.all([
+    listKbankQrTigerRowsForMonth(supabase, {
+      shopCode: input.shopCode,
+      fromIso: window.fromIso,
+      toIso: window.toIso,
+    }),
+    listKbankQrCloudRowsForMonth(supabase, {
+      fromIso: window.fromIso,
+      toIso: window.toIso,
+    }),
+  ]);
 
-  for (let page = 0; page < 20; page += 1) {
-    const from = page * KBANK_QR_PAGE;
-    const { data, error } = await tigerPay(supabase)
-      .from("payment_transaction")
-      .select("total_pay,amount")
-      .eq("shop_code", input.shopCode)
-      .eq("payment_type", "qr")
-      .eq("status", "success")
-      .gte("tiger_created_at", window.fromIso)
-      .lt("tiger_created_at", window.toIso)
-      .order("tiger_payment_id", { ascending: true })
-      .range(from, from + KBANK_QR_PAGE - 1);
-    if (error) throw new Error(error.message);
-    const batch = (data ?? []) as Array<{
-      total_pay: string | number | null;
-      amount: string | number | null;
-    }>;
-    rows.push(...batch);
-    if (batch.length < KBANK_QR_PAGE) break;
-  }
-
-  return { yearMonth: window.yearMonth, ...sumKbankQrPaid(rows) };
+  return {
+    yearMonth: window.yearMonth,
+    ...mergeKbankQrMonthPaid({ tigerRows, cloudRows }),
+  };
 }
 
 export async function getTigerPayExternalTransfersForWindow(
