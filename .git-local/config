@@ -305,7 +305,7 @@
 	merge = refs/heads/support/a7ca4ad79b
 [branch "support/abc7ab2cec"]
 	remote = origin
-	merge = refs/heads/master
+	merge = refs/heads/support/abc7ab2cec
 [branch "support/71fe460f6d"]
 	remote = origin
 	merge = refs/heads/support/71fe460f6d

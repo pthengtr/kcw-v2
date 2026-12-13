@@ -264,8 +264,8 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const [kpiOpen, setKpiOpen] = useState(true);
   /** Date-range / accounting-use filters stay collapsed unless the user opens them. */
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
-  /** ALL = show both; USED / UNUSED narrow by accounting_unused checkbox. */
-  const [accountUse, setAccountUse] = useState<VatAccountUseFilter>("ALL");
+  /** Default USED = hide accounting_unused rows; ALL / UNUSED override. */
+  const [accountUse, setAccountUse] = useState<VatAccountUseFilter>("USED");
   const [kpi, setKpi] = useState<VatRegisterKpiKey | null>(null);
   const [rows, setRows] = useState<VatRegisterRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -449,10 +449,16 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
     tracking,
   ]);
 
-  const totals = useMemo(() => summarizeVatRegisterMoney(visible), [visible]);
+  // Money + unused count follow date/sheet/search/KPI, not the account-use list
+  // filter — so default "บัญชีใช้" still shows “ไม่รวม X ที่บัญชีไม่ใช้”.
+  const totalsScope = useMemo(
+    () => (tracking ? [] : filterVatRegisterRows(datedRows, { query, kpi })),
+    [tracking, datedRows, query, kpi]
+  );
+  const totals = useMemo(() => summarizeVatRegisterMoney(totalsScope), [totalsScope]);
   const moreFilterCount = useMemo(() => {
     let count = 0;
-    if (accountUse !== "ALL") count += 1;
+    if (accountUse !== "USED") count += 1;
     if (dateFrom || dateTo) count += 1;
     if (uploadFrom || uploadTo) count += 1;
     return count;
@@ -471,7 +477,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   );
 
   function clearMoreFilters() {
-    setAccountUse("ALL");
+    setAccountUse("USED");
     setDateFrom("");
     setDateTo("");
     setUploadFrom("");
@@ -778,7 +784,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           {moreFiltersOpen ? (
             <div className="mt-3 flex flex-col gap-3">
               <FilterSegmented
-                label="บัญชีใช้"
+                label="การใช้บัญชี"
                 value={accountUse}
                 onChange={(value) => setAccountUse(value as VatAccountUseFilter)}
                 options={[
@@ -874,7 +880,12 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
             className="grid w-full grid-cols-2 gap-x-6 gap-y-1 text-sm sm:flex sm:w-auto sm:flex-wrap sm:justify-end"
             aria-label="ยอดรวมตามตัวกรอง"
           >
-            <SummaryFigure label="จำนวนรายการ" value={formatCount(totals.used)} />
+            <SummaryFigure
+              label="จำนวนรายการ"
+              value={formatCount(totals.used)}
+              unused={totals.unused}
+              onShowUnused={showAccountingUnusedRows}
+            />
             <SummaryFigure label="มูลค่าก่อน VAT" value={formatBaht(totals.before, true)} amount={totals.before} />
             <SummaryFigure label="ภาษีมูลค่าเพิ่ม" value={formatBaht(totals.vat, true)} amount={totals.vat} />
             <SummaryFigure label="ยอดสุทธิ" value={formatBaht(totals.after, true)} amount={totals.after} strong />
@@ -1533,11 +1544,15 @@ function SummaryFigure({
   value,
   amount,
   strong = false,
+  unused = 0,
+  onShowUnused,
 }: {
   label: string;
   value: string;
   amount?: number;
   strong?: boolean;
+  unused?: number;
+  onShowUnused?: () => void;
 }) {
   return (
     <div className="flex items-baseline gap-1.5 whitespace-nowrap">
@@ -1550,6 +1565,22 @@ function SummaryFigure({
         )}
       >
         {value}
+        {unused > 0 && onShowUnused ? (
+          <>
+            {" · "}
+            <button
+              type="button"
+              className="font-medium text-amber-800 underline decoration-amber-300 underline-offset-2 hover:text-amber-950"
+              title="แสดงเฉพาะรายการที่ติ๊กบัญชีไม่ใช้"
+              onClick={(event) => {
+                event.stopPropagation();
+                onShowUnused();
+              }}
+            >
+              ไม่รวม {unused.toLocaleString("th-TH")} ที่บัญชีไม่ใช้
+            </button>
+          </>
+        ) : null}
       </dd>
     </div>
   );
@@ -1696,7 +1727,8 @@ function describeMoreFilters(input: {
   uploadTo: string;
 }): string {
   const parts: string[] = [];
-  if (input.accountUse === "USED") parts.push("บัญชีใช้");
+  // USED is the default; only surface non-default account-use choices.
+  if (input.accountUse === "ALL") parts.push("การใช้บัญชีทั้งหมด");
   if (input.accountUse === "UNUSED") parts.push("บัญชีไม่ใช้");
   if (input.dateFrom || input.dateTo) {
     parts.push(`วันที่บิล ${formatOptionalDateRange(input.dateFrom, input.dateTo)}`);
