@@ -1149,6 +1149,8 @@ export type VatAccountUseFilter = "ALL" | "USED" | "UNUSED";
  * Search narrows the list. A status chip then keeps in-use lines in that group.
  * A search still returns unused lines, so a bill can be found and marked again.
  * accountUse further narrows by the accounting-unused checkbox without changing sums.
+ * When omitted, accountUse is ALL (UI defaults to USED separately so totals can still
+ * count unused lines outside the list filter).
  */
 export function filterVatRegisterRows<T extends VatRegisterListRow>(
   rows: T[],

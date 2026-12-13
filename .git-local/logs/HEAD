@@ -1,2 +1,6 @@
 5bede324cfa6f976ae8d58cbbc22a6c112354118 4290c994646d082dea2c352b0fc12357d78d96b5 Pannawit <pannawit@example.com> 1797122059 +0700	commit: support: รวมยอด KBANK QR จาก cloud_qr_payment ในสรุปรายเดือน
 4290c994646d082dea2c352b0fc12357d78d96b5 4290c994646d082dea2c352b0fc12357d78d96b5 Pannawit <pannawit@example.com> 1797141747 +0700	reset: moving to HEAD
+6baddc6e034d9327405d5a1c8a5bacf5b2142fa7 20edd311022aabd922c63500967d12d78b46d18b Pannawit <pannawit@example.com> 1797142439 +0700	reset: moving to 20edd311
+20edd311022aabd922c63500967d12d78b46d18b 20edd311022aabd922c63500967d12d78b46d18b Pannawit <pannawit@example.com> 1797142439 +0700	branch: Reset to 20edd311
+20edd311022aabd922c63500967d12d78b46d18b 20edd311022aabd922c63500967d12d78b46d18b Pannawit <pannawit@example.com> 1797142439 +0700	checkout: moving from support/abc7ab2cec to support/abc7ab2cec
+20edd311022aabd922c63500967d12d78b46d18b 0c49837dbd20ba8e5e709a39abb0feb4e78b9ad7 Pannawit <pannawit@example.com> 1797142441 +0700	commit: support: ตั้งค่าเริ่มต้นตัวกรองการใช้บัญชีเป็นบัญชีใช้
