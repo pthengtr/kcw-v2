@@ -1,0 +1,3 @@
+support: รวมยอด KBANK QR จาก cloud_qr_payment ในสรุปรายเดือน
+
+การ์ดเดือนนี้ดึงเฉพาะ payment_transaction จึงแสดง 0 ทั้งที่มี QR ธนาคารสำเร็จใน cloud_qr — รวมยอดตาม paid_at (เวลาไทย) และกันนับซ้ำกับ QR Tiger เดิมด้วย ref

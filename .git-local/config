@@ -1,0 +1,311 @@
+[core]
+	repositoryformatversion = 0
+	filemode = true
+	bare = false
+	logallrefupdates = true
+[remote "origin"]
+	url = https://github.com/pthengtr/kcw-v2.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
+[branch "master"]
+	remote = origin
+	merge = refs/heads/master
+[branch "cursor/shared-kcw-docs"]
+	remote = origin
+	merge = refs/heads/cursor/shared-kcw-docs
+[branch "cursor/retire-liff-docs"]
+	remote = origin
+	merge = refs/heads/cursor/retire-liff-docs
+[branch "cursor/linux-hq-worker-preference"]
+	remote = origin
+	merge = refs/heads/cursor/linux-hq-worker-preference
+[branch "cursor/pvmas-notes-dictionary-stub"]
+	remote = origin
+	merge = refs/heads/cursor/pvmas-notes-dictionary-stub
+[branch "fix/tiger-pay-daily-tr-floor-cn-supersede"]
+	remote = origin
+	merge = refs/heads/fix/tiger-pay-daily-tr-floor-cn-supersede
+[branch "fix/tiger-pay-daily-cn-net-floor-kpi"]
+	remote = origin
+	merge = refs/heads/fix/tiger-pay-daily-cn-net-floor-kpi
+[branch "fix/tiger-pay-daily-cashbox-truth"]
+	remote = origin
+	merge = refs/heads/fix/tiger-pay-daily-cashbox-truth
+[branch "fix/tiger-pay-count-paid-cancel-race"]
+	remote = origin
+	merge = refs/heads/fix/tiger-pay-count-paid-cancel-race
+[branch "feat/online-statement-tad"]
+	remote = origin
+	merge = refs/heads/feat/online-statement-tad
+[branch "feat/tar-day-statement-bills"]
+	remote = origin
+	merge = refs/heads/feat/tar-day-statement-bills
+[branch "fix/tar-day-build"]
+	remote = origin
+	merge = refs/heads/fix/tar-day-build
+[branch "feat/external-statement-portal"]
+	remote = origin
+	merge = refs/heads/feat/external-statement-portal
+[branch "feat/sales-bill-detail"]
+	remote = origin
+	merge = refs/heads/feat/sales-bill-detail
+[branch "feat/statement-tr-voucher-bills"]
+	remote = origin
+	merge = refs/heads/feat/statement-tr-voucher-bills
+[branch "fix/statement-bill-links-lint"]
+	remote = origin
+	merge = refs/heads/fix/statement-bill-links-lint
+[branch "feat/statement-dialog-print"]
+	remote = origin
+	merge = refs/heads/feat/statement-dialog-print
+[branch "feat/statement-voucher-discount"]
+	remote = origin
+	merge = refs/heads/feat/statement-voucher-discount
+[branch "feat/vat-register"]
+	remote = origin
+	merge = refs/heads/feat/vat-register
+[branch "fix/vat-register-ops-schema"]
+	remote = origin
+	merge = refs/heads/fix/vat-register-ops-schema
+[branch "fix/vat-register-month-query"]
+	remote = origin
+	merge = refs/heads/fix/vat-register-month-query
+[branch "feat/vat-line-drilldown"]
+	remote = origin
+	merge = refs/heads/feat/vat-line-drilldown
+[branch "feat/statement-expense-pv"]
+	remote = origin
+	merge = refs/heads/feat/statement-expense-pv
+[branch "fix/vat-register-reminder-timeout"]
+	remote = origin
+	merge = refs/heads/fix/vat-register-reminder-timeout
+[branch "feat/vat-register-month-kpis"]
+	remote = origin
+	merge = refs/heads/feat/vat-register-month-kpis
+[branch "feat/statement-expense-bill"]
+	remote = origin
+	merge = refs/heads/feat/statement-expense-bill
+[branch "feat/vat-credit-paid-status"]
+	remote = origin
+	merge = refs/heads/feat/vat-credit-paid-status
+[branch "feat/remove-online-statement-peak"]
+	remote = origin
+	merge = refs/heads/feat/remove-online-statement-peak
+[branch "feat/shopee-income-upload"]
+	remote = origin
+	merge = refs/heads/feat/shopee-income-upload
+[branch "feat/vat-td-credit-receipts"]
+	remote = origin
+	merge = refs/heads/feat/vat-td-credit-receipts
+[branch "feat/vat-register-column-scroll"]
+	remote = origin
+	merge = refs/heads/feat/vat-register-column-scroll
+[branch "feat/vat-inventory-branch-transfer"]
+	remote = origin
+	merge = refs/heads/feat/vat-inventory-branch-transfer
+[branch "feat/vat-inventory-signed-deduct"]
+	remote = origin
+	merge = refs/heads/feat/vat-inventory-signed-deduct
+[branch "feat/vat-inventory-year"]
+	remote = origin
+	merge = refs/heads/feat/vat-inventory-year
+[branch "feat/vat-inventory-hide-actual"]
+	remote = origin
+	merge = refs/heads/feat/vat-inventory-hide-actual
+[branch "feat/vat-inventory-credit-note"]
+	remote = origin
+	merge = refs/heads/feat/vat-inventory-credit-note
+[branch "feat/vat-inventory-return-source"]
+	remote = origin
+	merge = refs/heads/feat/vat-inventory-return-source
+[branch "feat/vat-inventory-spinner"]
+	remote = origin
+	merge = refs/heads/feat/vat-inventory-spinner
+[branch "feat/remove-party-page"]
+	remote = origin
+	merge = refs/heads/feat/remove-party-page
+[branch "feat/statement-report-latest-first"]
+	remote = origin
+	merge = refs/heads/feat/statement-report-latest-first
+[branch "feat/mobile-statement-upload"]
+	remote = origin
+	merge = refs/heads/feat/mobile-statement-upload
+[branch "feat/vat-register-accounting-unused"]
+	remote = origin
+	merge = refs/heads/feat/vat-register-accounting-unused
+[branch "feat/statement-narumon-reimburse"]
+	remote = origin
+	merge = refs/heads/feat/statement-narumon-reimburse
+[branch "feat/bi-online-sales-margin"]
+	remote = origin
+	merge = refs/heads/feat/bi-online-sales-margin
+[branch "feat/vat-register-full-invoice"]
+	remote = origin
+	merge = refs/heads/feat/vat-register-full-invoice
+[branch "feat/vat-register-excel-download"]
+	remote = origin
+	merge = refs/heads/feat/vat-register-excel-download
+[branch "feat/vat-register-print-header"]
+	remote = origin
+	merge = refs/heads/feat/vat-register-print-header
+[branch "fix/vat-tar-print-metadata"]
+	remote = origin
+	merge = refs/heads/fix/vat-tar-print-metadata
+[branch "feat/vat-tax-id-after-hash"]
+	remote = origin
+	merge = refs/heads/feat/vat-tax-id-after-hash
+[branch "feat/to-bill-receipt"]
+	remote = origin
+	merge = refs/heads/feat/to-bill-receipt
+[branch "feat/statement-rv-month-match"]
+	remote = origin
+	merge = refs/heads/feat/statement-rv-month-match
+[branch "feat/rv-account-split"]
+	remote = origin
+	merge = refs/heads/feat/rv-account-split
+[branch "fix/tiger-pay-disabled-change-denom"]
+	remote = origin
+	merge = refs/heads/fix/tiger-pay-disabled-change-denom
+[branch "fix/statement-rv-manual-match"]
+	remote = origin
+	merge = refs/heads/fix/statement-rv-manual-match
+[user]
+	name = Pannawit
+	email = pannawit@example.com
+[branch "cursor/kbank-truncation-fingerprint-1d3c"]
+	remote = origin
+	merge = refs/heads/cursor/kbank-truncation-fingerprint-1d3c
+[branch "feat/support-requests"]
+	remote = origin
+	merge = refs/heads/feat/support-requests
+[branch "feat/support-data-query"]
+	remote = origin
+	merge = refs/heads/feat/support-data-query
+[branch "support/1994a886d7"]
+	remote = origin
+	merge = refs/heads/support/1994a886d7
+[branch "support/92f1918907"]
+	remote = origin
+	merge = refs/heads/support/92f1918907
+[branch "support/a59cd49945"]
+	remote = origin
+	merge = refs/heads/support/a59cd49945
+[branch "docs/support-hang-prevention"]
+	remote = origin
+	merge = refs/heads/docs/support-hang-prevention
+[branch "support/ad76c8a639"]
+	remote = origin
+	merge = refs/heads/support/ad76c8a639
+[branch "support/0f95f46937"]
+	remote = origin
+	merge = refs/heads/support/0f95f46937
+[branch "support/eb2ad97640"]
+	remote = origin
+	merge = refs/heads/support/eb2ad97640
+[branch "support/9b20f6fe3e"]
+	remote = origin
+	merge = refs/heads/support/9b20f6fe3e
+[branch "support/0b5f05adf0"]
+	remote = origin
+	merge = refs/heads/support/0b5f05adf0
+[branch "support/111d9720bf"]
+	remote = origin
+	merge = refs/heads/support/111d9720bf
+[branch "support/b7678274fc"]
+	remote = origin
+	merge = refs/heads/support/b7678274fc
+[branch "support/51e49c080b"]
+	remote = origin
+	merge = refs/heads/support/51e49c080b
+[branch "support/8992966940"]
+	remote = origin
+	merge = refs/heads/support/8992966940
+[branch "support/ead0435c0e"]
+	remote = origin
+	merge = refs/heads/master
+[branch "support/b57b2a2828"]
+	remote = origin
+	merge = refs/heads/support/b57b2a2828
+[branch "support/e2be935da4"]
+	remote = origin
+	merge = refs/heads/support/e2be935da4
+[branch "support/86b8242597"]
+	remote = origin
+	merge = refs/heads/master
+[branch "support/f5b84b4850"]
+	remote = origin
+	merge = refs/heads/support/f5b84b4850
+[branch "support/5b71dcb44e"]
+	remote = origin
+	merge = refs/heads/support/5b71dcb44e
+[branch "support/6cf5b8284f"]
+	remote = origin
+	merge = refs/heads/support/6cf5b8284f
+[branch "support/ace9193242"]
+	remote = origin
+	merge = refs/heads/support/ace9193242
+[branch "support/437f5bd67e"]
+	remote = origin
+	merge = refs/heads/support/437f5bd67e
+[branch "support/ab6e6fc0e5"]
+	remote = origin
+	merge = refs/heads/support/ab6e6fc0e5
+[branch "support/58dc979b74"]
+	remote = origin
+	merge = refs/heads/support/58dc979b74
+[branch "support/6bcff580cb"]
+	remote = origin
+	merge = refs/heads/master
+[branch "support/a60107e950"]
+	remote = origin
+	merge = refs/heads/master
+[branch "support/42d8ab324a"]
+	remote = origin
+	merge = refs/heads/support/42d8ab324a
+[branch "support/7fe1feb167"]
+	remote = origin
+	merge = refs/heads/master
+[branch "support/344eff6b2a"]
+	remote = origin
+	merge = refs/heads/support/344eff6b2a
+[branch "support/ceaef8acea"]
+	remote = origin
+	merge = refs/heads/support/ceaef8acea
+[branch "support/7db3c8312e"]
+	remote = origin
+	merge = refs/heads/support/7db3c8312e
+[branch "support/df93b90761"]
+	remote = origin
+	merge = refs/heads/master
+[branch "support/48fa26e4c0"]
+	remote = origin
+	merge = refs/heads/support/48fa26e4c0
+[branch "support/89d6698f44"]
+	remote = origin
+	merge = refs/heads/master
+[branch "support/183abbeb4e"]
+	remote = origin
+	merge = refs/heads/support/183abbeb4e
+[branch "support/3643fa6e0d"]
+	remote = origin
+	merge = refs/heads/support/3643fa6e0d
+[branch "support/55bb8e90d0"]
+	remote = origin
+	merge = refs/heads/support/55bb8e90d0
+[branch "support/fe7b2cad28"]
+	remote = origin
+	merge = refs/heads/support/fe7b2cad28
+[branch "support/664829f7c0"]
+	remote = origin
+	merge = refs/heads/support/664829f7c0
+[branch "support/89bcde80d7"]
+	remote = origin
+	merge = refs/heads/support/89bcde80d7
+[branch "support/a7ca4ad79b"]
+	remote = origin
+	merge = refs/heads/support/a7ca4ad79b
+[branch "support/abc7ab2cec"]
+	remote = origin
+	merge = refs/heads/master
+[branch "support/71fe460f6d"]
+	remote = origin
+	merge = refs/heads/support/71fe460f6d
