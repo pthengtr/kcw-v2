@@ -39,13 +39,16 @@ export async function GET(req: Request) {
   try {
     const supabase = createAdminClient();
     const basis = parsed.data.view === "doc" ? "accounting" : "bill";
-    const rows = await fetchVatRegister(supabase, {
+    const { rows, incomplete } = await fetchVatRegister(supabase, {
       monthStart: monthStartIso(parsed.data.month),
       branch: parsed.data.branch ?? null,
       side: parsed.data.side ?? null,
       basis,
     });
-    return NextResponse.json({ rows });
+    return NextResponse.json(
+      { rows, incomplete },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     console.error("vat register", error);
     const detail =

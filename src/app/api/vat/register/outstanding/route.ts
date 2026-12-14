@@ -37,7 +37,10 @@ export async function GET(req: Request) {
       branch: parsed.data.branch ?? null,
       side: parsed.data.side ?? null,
     });
-    return NextResponse.json({ rows });
+    return NextResponse.json(
+      { rows, incomplete: false },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     console.error("vat register outstanding", error);
     const detail =

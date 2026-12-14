@@ -20,9 +20,11 @@ import {
   ImagePlus,
   Loader2,
   Receipt,
+  RefreshCw,
   Upload,
   Wallet,
 } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 
 import { formatBaht, formatCount } from "@/lib/bi/sales-format";
 import SalesKpiCard from "@/components/bi/sales/SalesKpiCard";
@@ -270,6 +272,9 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const [rows, setRows] = useState<VatRegisterRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** Supporting docs (expense images / picks) failed — DOC totals may under-count. */
+  const [incomplete, setIncomplete] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [selected, setSelected] = useState<VatRegisterRow | null>(null);
   const [addOldOpen, setAddOldOpen] = useState(false);
   const [hiddenColumns, setHiddenColumns] = useState<VatRegisterColumnId[]>([]);
@@ -280,54 +285,78 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const loadSeq = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
+    setIncomplete(false);
     try {
       if (view === "TRACK") {
         const params = new URLSearchParams();
         if (branch !== "ALL") params.set("branch", branch);
         if (side !== "ALL") params.set("side", side);
-        const res = await fetch(`/api/vat/register/outstanding?${params.toString()}`);
+        const res = await fetch(`/api/vat/register/outstanding?${params.toString()}`, {
+          cache: "no-store",
+          signal,
+        });
         const json = (await res.json().catch(() => null)) as {
           rows?: VatRegisterRow[];
+          incomplete?: boolean;
           error?: string;
           detail?: string;
         } | null;
+        if (signal?.aborted || seq !== loadSeq.current) return;
         if (!res.ok || !json) {
           const base = json?.error || `โหลดรายการค้างไม่สำเร็จ (${res.status})`;
           const detail = json?.detail?.trim();
           throw new Error(detail ? `${base} (${detail})` : base);
         }
         setRows(json.rows ?? []);
+        setIncomplete(json.incomplete === true);
       } else {
         const params = new URLSearchParams({ month });
         if (branch !== "ALL") params.set("branch", branch);
         if (side !== "ALL") params.set("side", side);
         if (view === "DOC") params.set("view", "doc");
-        const res = await fetch(`/api/vat/register?${params.toString()}`);
+        const res = await fetch(`/api/vat/register?${params.toString()}`, {
+          cache: "no-store",
+          signal,
+        });
         const json = (await res.json().catch(() => null)) as {
           rows?: VatRegisterRow[];
+          incomplete?: boolean;
           error?: string;
         } | null;
+        if (signal?.aborted || seq !== loadSeq.current) return;
         if (!res.ok || !json) {
           throw new Error(json?.error || `โหลดรายงานไม่สำเร็จ (${res.status})`);
         }
         setRows(json.rows ?? []);
+        setIncomplete(json.incomplete === true);
       }
+      setUpdatedAt(new Date());
       setPage(1);
     } catch (err) {
+      if (signal?.aborted || seq !== loadSeq.current) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
       setRows([]);
+      setIncomplete(false);
       setError(err instanceof Error ? err.message : "โหลดรายงานไม่สำเร็จ");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && seq === loadSeq.current) setLoading(false);
     }
   }, [month, branch, side, view]);
 
   useEffect(() => {
-    void load();
+    const ac = new AbortController();
+    void load(ac.signal);
+    return () => ac.abort();
   }, [load]);
+
+  /** Totals/KPI/Excel only when a complete load finished (not mid-flight / incomplete). */
+  const totalsReady = !loading && !error && !incomplete;
 
   useEffect(() => {
     setHiddenColumns(readHiddenColumns());
@@ -514,6 +543,14 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       setDownloadError("เลือกประเภทเอกสารก่อนดาวน์โหลด");
       return;
     }
+    if (!totalsReady) {
+      setDownloadError(
+        loading
+          ? "กำลังโหลดข้อมูล — รอให้ครบก่อนดาวน์โหลด"
+          : "ข้อมูลยังไม่ครบ — รีเฟรชแล้วลองดาวน์โหลดอีกครั้ง"
+      );
+      return;
+    }
     setDownloading(true);
     setDownloadError(null);
     try {
@@ -527,7 +564,9 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       if (uploadTo) params.set("uploadTo", uploadTo);
       const exportSheets = vatSheetSelectionExportParam(selectedSheets, sheets);
       if (exportSheets) params.set("sheets", exportSheets.join(","));
-      const res = await fetch(`/api/vat/register/export?${params.toString()}`);
+      const res = await fetch(`/api/vat/register/export?${params.toString()}`, {
+        cache: "no-store",
+      });
       if (!res.ok) {
         const json = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(json?.error || "ดาวน์โหลดไม่สำเร็จ");
@@ -610,10 +649,19 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
     }
   }
 
+  const excelDisabled = downloading || !hasSheetSelection || !totalsReady;
+  const excelTitle = !hasSheetSelection
+    ? "เลือกประเภทเอกสารก่อนดาวน์โหลด"
+    : loading
+      ? "กำลังโหลดข้อมูล — รอให้ครบก่อนดาวน์โหลด"
+      : incomplete
+        ? "ข้อมูลยังไม่ครบ — รีเฟรชแล้วลองดาวน์โหลดอีกครั้ง"
+        : "ไฟล์เดียวกับรายงานที่ส่งขึ้น Google Drive ตามเดือน สาขา และประเภทที่เลือก";
+
   return (
     <main className="mx-auto flex w-full min-w-0 max-w-[1400px] flex-col gap-4 px-4 py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-semibold text-slate-900">
             {tracking ? "ติดตามเอกสารค้างรับ" : "รายงานภาษีขาย / ภาษีซื้อ"}
           </h1>
@@ -624,17 +672,37 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
                 ? "ดูได้อย่างเดียว"
                 : "เล่มเดียวกับรายงาน Excel แนบใบกำกับได้ ส่วน TO / TAR และ TAD·CNTAD (ตั้งแต่ 1 พ.ย. 2569) ใช้เอกสารจากระบบ ไม่ต้องอัปโหลด ขาย TD กับซื้อเครดิตแนบใบเสร็จด้วย ติ๊กรายการที่บัญชีไม่ใช้ ยอดรวมจะนับเฉพาะรายการที่ใช้งาน"}
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+            <span>
+              {updatedAt
+                ? `อัปเดตล่าสุด ${formatUpdatedAt(updatedAt)}`
+                : loading
+                  ? "กำลังโหลด…"
+                  : "ยังไม่มีข้อมูล"}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              disabled={loading}
+              onClick={() => void load()}
+            >
+              {loading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              รีเฟรช
+            </Button>
+          </div>
         </div>
         {tracking ? null : (
           <Button
             type="button"
             variant="outline"
-            disabled={downloading || !hasSheetSelection}
-            title={
-              hasSheetSelection
-                ? "ไฟล์เดียวกับรายงานที่ส่งขึ้น Google Drive ตามเดือน สาขา และประเภทที่เลือก"
-                : "เลือกประเภทเอกสารก่อนดาวน์โหลด"
-            }
+            disabled={excelDisabled}
+            title={excelTitle}
             onClick={() => void downloadExcel()}
           >
             {downloading ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
@@ -864,10 +932,10 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 
       {tracking ? null : (
       <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
+        <div className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4">
           <button
             type="button"
-            className="flex items-center gap-1 text-left text-sm font-medium text-slate-900"
+            className="flex shrink-0 items-center gap-1 text-left text-sm font-medium text-slate-900"
             aria-expanded={kpiOpen}
             onClick={() => setKpiOpen((open) => !open)}
           >
@@ -876,61 +944,97 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
               className={cn("h-4 w-4 text-slate-500 transition-transform", kpiOpen && "rotate-180")}
             />
           </button>
-          <dl
-            className="grid w-full grid-cols-2 gap-x-6 gap-y-1 text-sm sm:flex sm:w-auto sm:flex-wrap sm:justify-end"
-            aria-label="ยอดรวมตามตัวกรอง"
-          >
-            <SummaryFigure
-              label="จำนวนรายการ"
-              value={formatCount(totals.used)}
-              unused={totals.unused}
-              onShowUnused={showAccountingUnusedRows}
-            />
-            <SummaryFigure label="มูลค่าก่อน VAT" value={formatBaht(totals.before, true)} amount={totals.before} />
-            <SummaryFigure label="ภาษีมูลค่าเพิ่ม" value={formatBaht(totals.vat, true)} amount={totals.vat} />
-            <SummaryFigure label="ยอดสุทธิ" value={formatBaht(totals.after, true)} amount={totals.after} strong />
-          </dl>
+          {!totalsReady ? (
+            <div
+              className="grid w-full grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:justify-end"
+              aria-busy="true"
+              aria-label="กำลังโหลดยอดรวม"
+            >
+              {Array.from({ length: 4 }, (_, index) => (
+                <div key={index} className="flex min-w-0 flex-col gap-1 sm:min-w-[7.5rem]">
+                  <Skeleton className="h-3 w-16" />
+                  <Skeleton className="h-5 w-24" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <dl
+              className="grid w-full grid-cols-1 gap-x-6 gap-y-2 text-sm min-[420px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:justify-end"
+              aria-label="ยอดรวมตามตัวกรอง"
+            >
+              <SummaryFigure
+                label="จำนวนรายการ"
+                value={formatCount(totals.used)}
+                unused={totals.unused}
+                onShowUnused={showAccountingUnusedRows}
+              />
+              <SummaryFigure
+                label="มูลค่าก่อน VAT"
+                value={formatBaht(totals.before, true)}
+                amount={totals.before}
+              />
+              <SummaryFigure
+                label="ภาษีมูลค่าเพิ่ม"
+                value={formatBaht(totals.vat, true)}
+                amount={totals.vat}
+              />
+              <SummaryFigure
+                label="ยอดสุทธิ"
+                value={formatBaht(totals.after, true)}
+                amount={totals.after}
+                strong
+              />
+            </dl>
+          )}
         </div>
         {kpiOpen ? (
           <div className="grid gap-3 border-t border-slate-100 px-3 py-3 sm:grid-cols-2 xl:grid-cols-4">
-            {showReceipts ? (
-              <KpiFilterCard
-                title="ใบเสร็จที่ยังไม่มี"
-                value={formatCount(kpis.missingReceipts)}
-                hint={formatBaht(kpis.missingReceiptAmount, true)}
-                icon={<Receipt className="h-4 w-4" />}
-                pressed={kpi === "missing_receipt"}
-                alert={kpis.missingReceipts > 0}
-                onClick={() => toggleKpi("missing_receipt")}
-              />
-            ) : null}
-            <KpiFilterCard
-              title="ใบกำกับที่ยังไม่มี"
-              value={formatCount(kpis.missingInvoices)}
-              hint={formatBaht(kpis.missingInvoiceAmount, true)}
-              icon={<FileText className="h-4 w-4" />}
-              pressed={kpi === "missing_invoice"}
-              alert={kpis.missingInvoices > 0}
-              onClick={() => toggleKpi("missing_invoice")}
-            />
-            {showPayment ? (
-              <KpiFilterCard
-                title="ยังไม่จ่าย"
-                value={formatCount(kpis.unpaid)}
-                hint={formatBaht(kpis.unpaidAmount, true)}
-                icon={<Wallet className="h-4 w-4" />}
-                pressed={kpi === "unpaid"}
-                onClick={() => toggleKpi("unpaid")}
-              />
-            ) : null}
-            <KpiFilterCard
-              title="เอกสารครบ"
-              value={`${kpis.completePct}%`}
-              hint={`${formatCount(kpis.complete)} / ${formatCount(kpis.total)} รายการ`}
-              icon={<BadgeCheck className="h-4 w-4" />}
-              pressed={kpi === "complete"}
-              onClick={() => toggleKpi("complete")}
-            />
+            {!totalsReady ? (
+              Array.from({ length: showReceipts && showPayment ? 4 : showReceipts || showPayment ? 3 : 2 }, (_, index) => (
+                <Skeleton key={index} className="h-24 rounded-xl" />
+              ))
+            ) : (
+              <>
+                {showReceipts ? (
+                  <KpiFilterCard
+                    title="ใบเสร็จที่ยังไม่มี"
+                    value={formatCount(kpis.missingReceipts)}
+                    hint={formatBaht(kpis.missingReceiptAmount, true)}
+                    icon={<Receipt className="h-4 w-4" />}
+                    pressed={kpi === "missing_receipt"}
+                    alert={kpis.missingReceipts > 0}
+                    onClick={() => toggleKpi("missing_receipt")}
+                  />
+                ) : null}
+                <KpiFilterCard
+                  title="ใบกำกับที่ยังไม่มี"
+                  value={formatCount(kpis.missingInvoices)}
+                  hint={formatBaht(kpis.missingInvoiceAmount, true)}
+                  icon={<FileText className="h-4 w-4" />}
+                  pressed={kpi === "missing_invoice"}
+                  alert={kpis.missingInvoices > 0}
+                  onClick={() => toggleKpi("missing_invoice")}
+                />
+                {showPayment ? (
+                  <KpiFilterCard
+                    title="ยังไม่จ่าย"
+                    value={formatCount(kpis.unpaid)}
+                    hint={formatBaht(kpis.unpaidAmount, true)}
+                    icon={<Wallet className="h-4 w-4" />}
+                    pressed={kpi === "unpaid"}
+                    onClick={() => toggleKpi("unpaid")}
+                  />
+                ) : null}
+                <KpiFilterCard
+                  title="เอกสารครบ"
+                  value={`${kpis.completePct}%`}
+                  hint={`${formatCount(kpis.complete)} / ${formatCount(kpis.total)} รายการ`}
+                  icon={<BadgeCheck className="h-4 w-4" />}
+                  pressed={kpi === "complete"}
+                  onClick={() => toggleKpi("complete")}
+                />
+              </>
+            )}
           </div>
         ) : null}
       </section>
@@ -971,6 +1075,27 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
       </div>
 
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {!loading && incomplete ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p>
+            โหลดข้อมูลเอกสารประกอบไม่ครบ ยอดสรุปและ Excel อาจไม่ตรงกับเล่มบัญชี —
+            รีเฟรชแล้วลองใหม่
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0 border-amber-300 bg-white"
+            onClick={() => void load()}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            โหลดใหม่
+          </Button>
+        </div>
+      ) : null}
       {saveError ? <p className="text-sm text-red-600">{saveError}</p> : null}
       {downloadError ? <p className="text-sm text-red-600">{downloadError}</p> : null}
 
@@ -998,19 +1123,27 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           </p>
         ) : (
           <>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-              <p className="font-medium">
-                <VatRegisterTotalLabel
-                  used={totals.used}
-                  unused={totals.unused}
-                  onShowUnused={showAccountingUnusedRows}
-                />
-              </p>
-              <p className="mt-1 text-slate-700">
-                มูลค่า {formatBaht(totals.before, true)} · ภาษี {formatBaht(totals.vat, true)}
-              </p>
-              <p className="font-medium">สุทธิ {formatBaht(totals.after, true)}</p>
-            </div>
+            {totalsReady ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+                <p className="font-medium">
+                  <VatRegisterTotalLabel
+                    used={totals.used}
+                    unused={totals.unused}
+                    onShowUnused={showAccountingUnusedRows}
+                  />
+                </p>
+                <p className="mt-1 break-words text-slate-700">
+                  มูลค่า {formatBaht(totals.before, true)} · ภาษี {formatBaht(totals.vat, true)}
+                </p>
+                <p className="font-medium">สุทธิ {formatBaht(totals.after, true)}</p>
+              </div>
+            ) : incomplete ? null : (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="mt-2 h-4 w-56" />
+                <Skeleton className="mt-2 h-4 w-32" />
+              </div>
+            )}
             {pagedVisible.map((row) => {
               const paid = paymentLabel(row);
               return (
@@ -1089,6 +1222,8 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
           <p className="text-sm text-slate-600">
             {loading ? (
               "กำลังโหลด…"
+            ) : incomplete ? (
+              "ข้อมูลยังไม่ครบ"
             ) : visible.length === 0 ? (
               "0 รายการ"
             ) : (
@@ -1223,7 +1358,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
                 ))
               )}
             </tbody>
-            {!loading && visible.length > 0 ? (
+            {totalsReady && visible.length > 0 ? (
               <tfoot>
                 <tr className="border-t border-slate-200 bg-slate-50 font-medium">
                   {vatRegisterFooterPieces(["use", ...shownColumns.map((column) => column.id)]).map(
@@ -1539,6 +1674,17 @@ function documentLabel(row: VatRegisterRow): string {
   return `${invoice} · ใบเสร็จ ${row.receipt_count}`;
 }
 
+function formatUpdatedAt(at: Date): string {
+  return at.toLocaleString("th-TH", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
 function SummaryFigure({
   label,
   value,
@@ -1555,22 +1701,22 @@ function SummaryFigure({
   onShowUnused?: () => void;
 }) {
   return (
-    <div className="flex items-baseline gap-1.5 whitespace-nowrap">
-      <dt className="text-xs text-slate-500">{label}</dt>
+    <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-1.5">
+      <dt className="shrink-0 text-xs text-slate-500">{label}</dt>
       <dd
         className={cn(
-          "tabular-nums",
+          "min-w-0 break-words tabular-nums",
           strong ? "font-semibold" : "font-medium",
           amount != null && amount < 0 ? "text-red-600" : "text-slate-900"
         )}
       >
-        {value}
+        <span className="whitespace-nowrap">{value}</span>
         {unused > 0 && onShowUnused ? (
           <>
             {" · "}
             <button
               type="button"
-              className="font-medium text-amber-800 underline decoration-amber-300 underline-offset-2 hover:text-amber-950"
+              className="inline font-medium text-amber-800 underline decoration-amber-300 underline-offset-2 hover:text-amber-950"
               title="แสดงเฉพาะรายการที่ติ๊กบัญชีไม่ใช้"
               onClick={(event) => {
                 event.stopPropagation();
