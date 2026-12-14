@@ -133,11 +133,22 @@ export async function fetchVatOverview(
   supabase: SupabaseClient,
   params: { from: string; to: string; branch?: string | null }
 ): Promise<BiVatOverview> {
-  const { data, error } = await supabase.rpc("fn_bi_vat_overview", {
+  const rpcArgs = {
     p_from: params.from,
     p_to: params.to,
     p_branch: params.branch ?? null,
-  });
+  };
+  const run = () => supabase.rpc("fn_bi_vat_overview", rpcArgs);
+
+  let { data, error } = await run();
+
+  // Wide ranges (YTD) can hit transient statement timeout / gateway blips.
+  if (
+    error &&
+    /timeout|canceling statement|57014|503|502/i.test(error.message || "")
+  ) {
+    ({ data, error } = await run());
+  }
 
   if (error) {
     throw new Error(error.message || "Unable to load VAT overview");

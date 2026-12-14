@@ -144,10 +144,24 @@ export default function IncomeStatementOverviewPage() {
       const res = await fetch(
         `/api/bi/income-statement/overview?${params.toString()}`
       );
-      const json = (await res.json()) as {
+      const raw = await res.text();
+      let json: {
         overview?: BiIncomeStatementOverview;
         error?: string;
       };
+      try {
+        json = JSON.parse(raw) as {
+          overview?: BiIncomeStatementOverview;
+          error?: string;
+        };
+      } catch {
+        // Platform/proxy timeouts often return plain text ("An error occurred…").
+        throw new Error(
+          res.status === 504 || res.status === 408
+            ? "โหลดช้าเกินกำหนด ลองรีเฟรชอีกครั้ง หรือเลือกช่วงที่สั้นลง"
+            : "โหลดรายงานไม่สำเร็จ กรุณาลองใหม่"
+        );
+      }
       if (!res.ok) {
         throw new Error(json.error || "โหลดข้อมูลไม่สำเร็จ");
       }
