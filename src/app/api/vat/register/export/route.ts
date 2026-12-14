@@ -69,12 +69,21 @@ export async function GET(req: Request) {
   try {
     const supabase = createAdminClient();
     const basis = parsed.data.view === "doc" ? "accounting" : "bill";
-    const loaded = await fetchVatRegister(supabase, {
+    const { rows: loaded, incomplete } = await fetchVatRegister(supabase, {
       monthStart: monthStartIso(parsed.data.month),
       branch: parsed.data.branch ?? null,
       side: parsed.data.side ?? null,
       basis,
     });
+    if (incomplete) {
+      return NextResponse.json(
+        {
+          error:
+            "ข้อมูลเอกสารประกอบโหลดไม่ครบ — รีเฟรชรายงานแล้วลองดาวน์โหลดอีกครั้ง",
+        },
+        { status: 503 }
+      );
+    }
     const rows = loaded.filter(
       (row) =>
         vatRegisterInDateRange(row, parsed.data.from, parsed.data.to) &&

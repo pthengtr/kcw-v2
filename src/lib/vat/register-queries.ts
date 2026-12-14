@@ -112,6 +112,16 @@ function mapVatRegisterRow(row: Record<string, unknown>): VatRegisterRow {
   };
 }
 
+export type VatRegisterFetchResult = {
+  rows: VatRegisterRow[];
+  /**
+   * True when expense-image / invoice-pick enrichment failed. DOC (ส่งบัญชี)
+   * membership for purchase expense lines depends on that data — a silent
+   * partial load under-counts vs a complete load or Excel.
+   */
+  incomplete: boolean;
+};
+
 export async function fetchVatRegister(
   supabase: SupabaseClient,
   input: {
@@ -120,7 +130,7 @@ export async function fetchVatRegister(
     side: VatRegisterSide | null;
     basis?: "bill" | "accounting";
   }
-): Promise<VatRegisterRow[]> {
+): Promise<VatRegisterFetchResult> {
   const basis = input.basis ?? "bill";
   const { data, error } =
     basis === "accounting"
@@ -137,7 +147,7 @@ export async function fetchVatRegister(
           p_expense: "created",
         });
   if (error) throw error;
-  if (!Array.isArray(data)) return [];
+  if (!Array.isArray(data)) return { rows: [], incomplete: false };
 
   const rows = (data as Record<string, unknown>[]).map(mapVatRegisterRow);
   const withCreditors = await attachPurchaseCreditors(
@@ -147,17 +157,23 @@ export async function fetchVatRegister(
     monthEndIso(input.monthStart)
   );
   const withInvoices = await attachFullInvoices(supabase, withCreditors);
-  const enriched = await attachExpenseImages(supabase, withInvoices);
-  if (basis !== "accounting") return enriched;
+  const { rows: enriched, incomplete } = await attachExpenseImages(
+    supabase,
+    withInvoices
+  );
+  if (basis !== "accounting") return { rows: enriched, incomplete };
   // After TAD↔TO enrich, accounting_month may move to the TAD bill month.
   // Purchase lines still need a tax invoice (upload / online fee / picked image).
   const want = input.monthStart.slice(0, 7);
-  return enriched.filter((row) => {
-    if (!vatIncludeInAccountingBook(row)) return false;
-    const acct = row.accounting_month?.slice(0, 7) ?? row.doc_month?.slice(0, 7);
-    if (!acct) return true;
-    return acct === want;
-  });
+  return {
+    rows: enriched.filter((row) => {
+      if (!vatIncludeInAccountingBook(row)) return false;
+      const acct = row.accounting_month?.slice(0, 7) ?? row.doc_month?.slice(0, 7);
+      if (!acct) return true;
+      return acct === want;
+    }),
+    incomplete,
+  };
 }
 
 /** Multi-month BOOK lines (used by document-tracking outstanding queue). */
@@ -188,7 +204,8 @@ export async function fetchVatRegisterRange(
     input.to
   );
   const withInvoices = await attachFullInvoices(supabase, withCreditors);
-  return attachExpenseImages(supabase, withInvoices);
+  const { rows: enriched } = await attachExpenseImages(supabase, withInvoices);
+  return enriched;
 }
 
 /** Cap concurrent month RPCs — unbounded parallel overloads PostgREST and times out. */
@@ -400,14 +417,16 @@ function chunk<T>(items: T[], size: number): T[][] {
 
 /**
  * General expense lines: how many original images staff picked as the tax
- * invoice, keyed by line_key. A failure only hides the picks (register still loads).
+ * invoice, keyed by line_key. Failures set incomplete so callers can refuse
+ * to treat DOC totals as final.
  */
 async function fetchExpenseInvoicePicks(
   supabase: SupabaseClient,
   rows: Array<{ line_key: string }>
-): Promise<Map<string, number>> {
+): Promise<{ picked: Map<string, number>; incomplete: boolean }> {
   const picked = new Map<string, number>();
   const keys = [...new Set(rows.map((row) => row.line_key))];
+  if (keys.length === 0) return { picked, incomplete: false };
   try {
     for (const group of chunk(keys, 100)) {
       const { data, error } = await supabase
@@ -421,22 +440,24 @@ async function fetchExpenseInvoicePicks(
         picked.set(key, (picked.get(key) ?? 0) + 1);
       }
     }
+    return { picked, incomplete: false };
   } catch (error) {
     console.error("vat register fetchExpenseInvoicePicks", error);
+    return { picked, incomplete: true };
   }
-  return picked;
 }
 
 /**
  * Expense bills already carry their document photos from creation. Count them
  * (read-only) in one batched DB RPC so staff need not re-attach and the route
  * never stalls on N+1 Storage list() calls; online expenses treat them as the
- * tax invoice. Failures leave rows untouched — the register still loads.
+ * tax invoice. Failures leave rows untouched and set incomplete — DOC
+ * membership for purchase expenses would otherwise under-count.
  */
 async function attachExpenseImages(
   supabase: SupabaseClient,
   rows: VatRegisterRow[]
-): Promise<VatRegisterRow[]> {
+): Promise<{ rows: VatRegisterRow[]; incomplete: boolean }> {
   const refs = [
     ...new Set(
       rows
@@ -444,7 +465,7 @@ async function attachExpenseImages(
         .map((row) => row.source_ref as string)
     ),
   ];
-  if (refs.length === 0) return rows;
+  if (refs.length === 0) return { rows, incomplete: false };
 
   try {
     const meta = new Map<
@@ -487,37 +508,40 @@ async function attachExpenseImages(
       }
     }
 
-    const picked = await fetchExpenseInvoicePicks(
+    const { picked, incomplete: picksIncomplete } = await fetchExpenseInvoicePicks(
       supabase,
       rows.filter((row) => row.source === "expense" && row.source_ref)
     );
 
-    return rows.map((row) => {
-      if (row.source !== "expense" || !row.source_ref) return row;
-      const info = meta.get(row.source_ref);
-      const expenseImageCount = counts.get(row.source_ref) ?? 0;
-      // Expense photos arrive with the receipt; fold that into upload bounds so
-      // the upload-date filter covers pulled expense images, not only vat_line_files.
-      const bounds =
-        expenseImageCount > 0 && info?.createdAt
-          ? mergeVatUploadedBounds(
-              row.first_uploaded_at,
-              row.last_uploaded_at,
-              info.createdAt
-            )
-          : null;
-      return {
-        ...row,
-        expense_image_count: expenseImageCount,
-        expense_images_as_invoice: info?.online === true,
-        expense_invoice_image_count: picked.get(row.line_key) ?? 0,
-        first_uploaded_at: bounds?.first ?? row.first_uploaded_at,
-        last_uploaded_at: bounds?.last ?? row.last_uploaded_at,
-      };
-    });
+    return {
+      rows: rows.map((row) => {
+        if (row.source !== "expense" || !row.source_ref) return row;
+        const info = meta.get(row.source_ref);
+        const expenseImageCount = counts.get(row.source_ref) ?? 0;
+        // Expense photos arrive with the receipt; fold that into upload bounds so
+        // the upload-date filter covers pulled expense images, not only vat_line_files.
+        const bounds =
+          expenseImageCount > 0 && info?.createdAt
+            ? mergeVatUploadedBounds(
+                row.first_uploaded_at,
+                row.last_uploaded_at,
+                info.createdAt
+              )
+            : null;
+        return {
+          ...row,
+          expense_image_count: expenseImageCount,
+          expense_images_as_invoice: info?.online === true,
+          expense_invoice_image_count: picked.get(row.line_key) ?? 0,
+          first_uploaded_at: bounds?.first ?? row.first_uploaded_at,
+          last_uploaded_at: bounds?.last ?? row.last_uploaded_at,
+        };
+      }),
+      incomplete: picksIncomplete,
+    };
   } catch (error) {
     console.error("vat register attachExpenseImages", error);
-    return rows;
+    return { rows, incomplete: true };
   }
 }
 
@@ -574,7 +598,7 @@ export async function purchaseLineHasTaxInvoice(
   if (imageCount <= 0) return false;
   if (online) return true;
 
-  const picked = await fetchExpenseInvoicePicks(supabase, [
+  const { picked } = await fetchExpenseInvoicePicks(supabase, [
     { line_key: line.line_key },
   ]);
   return vatPurchaseHasTaxInvoice({
