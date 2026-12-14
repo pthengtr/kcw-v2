@@ -127,7 +127,7 @@ export async function fetchIncomeOverview(
   });
 
   if (error) {
-    throw new Error(error.message || "Unable to load income overview");
+    throw new Error(error.message || "โหลดรายงานกำไรขาดทุนไม่สำเร็จ");
   }
 
   return normalizeIncomeOverview(data);
@@ -183,7 +183,7 @@ export async function fetchIncomeBlankCosts(
   });
 
   if (error) {
-    throw new Error(error.message || "Unable to load blank cost lines");
+    throw new Error(error.message || "โหลดรายการต้นทุนว่างไม่สำเร็จ");
   }
 
   return normalizeIncomeBlankCosts(data);

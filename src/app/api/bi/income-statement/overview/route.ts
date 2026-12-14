@@ -50,7 +50,7 @@ export async function GET(req: Request) {
   } catch (error) {
     console.error("bi income-statement overview", error);
     return NextResponse.json(
-      { error: "Unable to load income statement overview" },
+      { error: "โหลดรายงานกำไรขาดทุน (เฉพาะส่งบัญชี) ไม่สำเร็จ กรุณาลองใหม่" },
       { status: 500 }
     );
   }

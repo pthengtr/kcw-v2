@@ -1,5 +1,16 @@
 -- Income BI overview: gross margin (line revenue − last-purchase COGS) − app opex.
 -- See docs/bi/kcw-income-data-dictionary.md and sales dictionary §8.5 / §6.7.
+-- Perf: window line-gross (no re-agg join), work_mem, expense date indexes,
+-- single-pass summary aggregates. Same P&L formulas as before.
+
+CREATE INDEX IF NOT EXISTS expense_receipt_receipt_date_idx
+  ON public.expense_receipt (receipt_date);
+
+CREATE INDEX IF NOT EXISTS expense_general_entry_date_idx
+  ON public.expense_general (entry_date);
+
+CREATE INDEX IF NOT EXISTS expense_entry_receipt_uuid_idx
+  ON public.expense_entry (receipt_uuid);
 
 CREATE OR REPLACE FUNCTION public.fn_bi_income_overview(
   p_from date,
@@ -12,6 +23,8 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public, curated_kcw
+SET work_mem = '64MB'
+SET statement_timeout = '60s'
 AS $$
 DECLARE
   v_result jsonb;
@@ -51,7 +64,7 @@ BEGIN
       AND b."BILLDATE" >= p_from::text
       AND b."BILLDATE" < (p_to + 1)::text
   ),
-  lines_raw AS (
+  lines_calc AS (
     SELECT
       b.bill_date,
       b.reporting_branch,
@@ -80,7 +93,13 @@ BEGIN
         WHEN nullif(btrim(COALESCE(l."LAST_PURCHASE_COST", '')), '') IS NULL
           THEN 1
         ELSE 0
-      END AS blank_cost_flag
+      END AS blank_cost_flag,
+      sum(
+        COALESCE(
+          NULLIF(replace(COALESCE(l."AMOUNT_NUM", l."AMOUNT"), ',', ''), '')::numeric,
+          0
+        )
+      ) OVER (PARTITION BY b.store_branch, b.bill_no) AS line_gross_sum
     FROM curated_kcw.fact_sales_all l
     JOIN bills b
       ON b.store_branch = l."BRANCH"
@@ -89,14 +108,6 @@ BEGIN
       AND l."CANCELED" = 'N'
       AND l."BILLDATE" >= p_from::text
       AND l."BILLDATE" < (p_to + 1)::text
-  ),
-  bill_line_sums AS (
-    SELECT
-      store_branch,
-      bill_no,
-      sum(amount_gross) AS line_gross_sum
-    FROM lines_raw
-    GROUP BY store_branch, bill_no
   ),
   sales_lines_all AS (
     SELECT
@@ -111,21 +122,18 @@ BEGIN
           THEN (
             r.amount_gross
             - CASE
-                WHEN COALESCE(s.line_gross_sum, 0) = 0 THEN 0
-                ELSE (s.line_gross_sum - r.aftertax) * (r.amount_gross / s.line_gross_sum)
+                WHEN COALESCE(r.line_gross_sum, 0) = 0 THEN 0
+                ELSE (r.line_gross_sum - r.aftertax) * (r.amount_gross / r.line_gross_sum)
               END
           ) / 1.07
         ELSE
           r.amount_gross
           - CASE
-              WHEN COALESCE(s.line_gross_sum, 0) = 0 THEN 0
-              ELSE (s.line_gross_sum - r.aftertax) * (r.amount_gross / s.line_gross_sum)
+              WHEN COALESCE(r.line_gross_sum, 0) = 0 THEN 0
+              ELSE (r.line_gross_sum - r.aftertax) * (r.amount_gross / r.line_gross_sum)
             END
       END AS revenue_net
-    FROM lines_raw r
-    JOIN bill_line_sums s
-      ON s.store_branch = r.store_branch
-     AND s.bill_no = r.bill_no
+    FROM lines_calc r
     WHERE p_branch IS NULL OR r.reporting_branch = p_branch
   ),
   -- Blank LAST_PURCHASE_COST lines are listed for drilldown but excluded from margin math
@@ -157,7 +165,7 @@ BEGIN
       AND b."BILLDATE" >= v_prev_from::text
       AND b."BILLDATE" < (v_prev_to + 1)::text
   ),
-  prev_lines_raw AS (
+  prev_lines_calc AS (
     SELECT
       b.reporting_branch,
       b.store_branch,
@@ -185,7 +193,13 @@ BEGIN
         WHEN nullif(btrim(COALESCE(l."LAST_PURCHASE_COST", '')), '') IS NULL
           THEN 1
         ELSE 0
-      END AS blank_cost_flag
+      END AS blank_cost_flag,
+      sum(
+        COALESCE(
+          NULLIF(replace(COALESCE(l."AMOUNT_NUM", l."AMOUNT"), ',', ''), '')::numeric,
+          0
+        )
+      ) OVER (PARTITION BY b.store_branch, b.bill_no) AS line_gross_sum
     FROM curated_kcw.fact_sales_all l
     JOIN prev_bills b
       ON b.store_branch = l."BRANCH"
@@ -195,11 +209,6 @@ BEGIN
       AND l."BILLDATE" >= v_prev_from::text
       AND l."BILLDATE" < (v_prev_to + 1)::text
   ),
-  prev_bill_line_sums AS (
-    SELECT store_branch, bill_no, sum(amount_gross) AS line_gross_sum
-    FROM prev_lines_raw
-    GROUP BY store_branch, bill_no
-  ),
   prev_sales_lines AS (
     SELECT
       CASE
@@ -207,22 +216,19 @@ BEGIN
           THEN (
             r.amount_gross
             - CASE
-                WHEN COALESCE(s.line_gross_sum, 0) = 0 THEN 0
-                ELSE (s.line_gross_sum - r.aftertax) * (r.amount_gross / s.line_gross_sum)
+                WHEN COALESCE(r.line_gross_sum, 0) = 0 THEN 0
+                ELSE (r.line_gross_sum - r.aftertax) * (r.amount_gross / r.line_gross_sum)
               END
           ) / 1.07
         ELSE
           r.amount_gross
           - CASE
-              WHEN COALESCE(s.line_gross_sum, 0) = 0 THEN 0
-              ELSE (s.line_gross_sum - r.aftertax) * (r.amount_gross / s.line_gross_sum)
+              WHEN COALESCE(r.line_gross_sum, 0) = 0 THEN 0
+              ELSE (r.line_gross_sum - r.aftertax) * (r.amount_gross / r.line_gross_sum)
             END
       END AS revenue_net,
       r.qty_base * r.unit_cost AS cogs
-    FROM prev_lines_raw r
-    JOIN prev_bill_line_sums s
-      ON s.store_branch = r.store_branch
-     AND s.bill_no = r.bill_no
+    FROM prev_lines_calc r
     WHERE (p_branch IS NULL OR r.reporting_branch = p_branch)
       AND r.blank_cost_flag = 0
   ),
@@ -246,7 +252,9 @@ BEGIN
     JOIN public.expense_item i ON i.item_uuid = e.item_uuid
     JOIN public.expense_category c ON c.category_uuid = i.category_uuid
     JOIN public.branch br ON br.branch_uuid = r.branch_uuid
-    WHERE (r.receipt_date AT TIME ZONE p_timezone)::date >= p_from
+    WHERE r.receipt_date >= (p_from::timestamp - interval '1 day')
+      AND r.receipt_date < ((p_to + 1)::timestamp + interval '1 day')
+      AND (r.receipt_date AT TIME ZONE p_timezone)::date >= p_from
       AND (r.receipt_date AT TIME ZONE p_timezone)::date <= p_to
   ),
   entry_shares AS (
@@ -305,7 +313,9 @@ BEGIN
     JOIN public.expense_item i ON i.item_uuid = g.item_uuid
     JOIN public.expense_category c ON c.category_uuid = i.category_uuid
     JOIN public.branch br ON br.branch_uuid = g.branch_uuid
-    WHERE (g.entry_date AT TIME ZONE p_timezone)::date >= p_from
+    WHERE g.entry_date >= (p_from::timestamp - interval '1 day')
+      AND g.entry_date < ((p_to + 1)::timestamp + interval '1 day')
+      AND (g.entry_date AT TIME ZONE p_timezone)::date >= p_from
       AND (g.entry_date AT TIME ZONE p_timezone)::date <= p_to
   ),
   opex_rows AS (
@@ -333,7 +343,9 @@ BEGIN
     JOIN public.expense_item i ON i.item_uuid = e.item_uuid
     JOIN public.expense_category c ON c.category_uuid = i.category_uuid
     JOIN public.branch br ON br.branch_uuid = r.branch_uuid
-    WHERE (r.receipt_date AT TIME ZONE p_timezone)::date >= v_prev_from
+    WHERE r.receipt_date >= (v_prev_from::timestamp - interval '1 day')
+      AND r.receipt_date < ((v_prev_to + 1)::timestamp + interval '1 day')
+      AND (r.receipt_date AT TIME ZONE p_timezone)::date >= v_prev_from
       AND (r.receipt_date AT TIME ZONE p_timezone)::date <= v_prev_to
   ),
   prev_entry_shares AS (
@@ -380,7 +392,9 @@ BEGIN
     JOIN public.expense_item i ON i.item_uuid = g.item_uuid
     JOIN public.expense_category c ON c.category_uuid = i.category_uuid
     JOIN public.branch br ON br.branch_uuid = g.branch_uuid
-    WHERE (g.entry_date AT TIME ZONE p_timezone)::date >= v_prev_from
+    WHERE g.entry_date >= (v_prev_from::timestamp - interval '1 day')
+      AND g.entry_date < ((v_prev_to + 1)::timestamp + interval '1 day')
+      AND (g.entry_date AT TIME ZONE p_timezone)::date >= v_prev_from
       AND (g.entry_date AT TIME ZONE p_timezone)::date <= v_prev_to
   ),
   prev_opex_filtered AS (
@@ -394,14 +408,12 @@ BEGIN
   ),
   sales_summary AS (
     SELECT
-      COALESCE((SELECT sum(revenue_net) FROM sales_lines), 0) AS revenue_net,
-      COALESCE((SELECT sum(cogs) FROM sales_lines), 0) AS cogs,
-      COALESCE((SELECT count(*)::int FROM sales_lines), 0) AS line_count,
-      COALESCE(
-        (SELECT count(DISTINCT (store_branch, bill_no))::int FROM sales_lines),
-        0
-      ) AS bill_count,
+      COALESCE(sum(revenue_net), 0) AS revenue_net,
+      COALESCE(sum(cogs), 0) AS cogs,
+      count(*)::int AS line_count,
+      count(DISTINCT (store_branch, bill_no))::int AS bill_count,
       (SELECT blank_cost_line_count FROM blank_cost_summary) AS blank_cost_line_count
+    FROM sales_lines
   ),
   opex_summary AS (
     SELECT COALESCE(sum(amount), 0)::numeric AS opex
@@ -619,6 +631,6 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.fn_bi_income_overview(date, date, text, text) IS
-  'Income BI: margin on lines with LAST_PURCHASE_COST only; blank-cost lines excluded from totals but counted for drilldown; − app opex; HQ ออนไลน์→ONLINE.';
+  'Income BI: margin on lines with LAST_PURCHASE_COST only; blank-cost lines excluded from totals but counted for drilldown; − app opex; HQ ออนไลน์→ONLINE. Window line-gross + work_mem for YTD.';
 
 GRANT EXECUTE ON FUNCTION public.fn_bi_income_overview(date, date, text, text) TO service_role;
