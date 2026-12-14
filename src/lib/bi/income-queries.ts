@@ -116,21 +116,103 @@ export function normalizeIncomeOverview(raw: unknown): BiIncomeOverview {
   };
 }
 
+function previousEqualSpan(from: string, to: string): {
+  previous_from: string;
+  previous_to: string;
+} {
+  const fromMs = Date.parse(`${from}T00:00:00Z`);
+  const toMs = Date.parse(`${to}T00:00:00Z`);
+  const spanDays = Math.round((toMs - fromMs) / 86_400_000);
+  const prevToMs = fromMs - 86_400_000;
+  const prevFromMs = prevToMs - spanDays * 86_400_000;
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return { previous_from: iso(prevFromMs), previous_to: iso(prevToMs) };
+}
+
+function sameCalendarMonth(from: string, to: string): boolean {
+  return from.slice(0, 7) === to.slice(0, 7);
+}
+
+/** Long ranges (YTD) time out if current+previous run sequentially under PostgREST's 8s cap. */
+function shouldParallelizeCompare(from: string, to: string): boolean {
+  const fromMs = Date.parse(`${from}T00:00:00Z`);
+  const toMs = Date.parse(`${to}T00:00:00Z`);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs < fromMs) {
+    return false;
+  }
+  const days = Math.round((toMs - fromMs) / 86_400_000) + 1;
+  return days > 45;
+}
+
 export async function fetchIncomeOverview(
   supabase: SupabaseClient,
   params: { from: string; to: string; branch?: string | null }
 ): Promise<BiIncomeOverview> {
-  const { data, error } = await supabase.rpc("fn_bi_income_overview", {
-    p_from: params.from,
-    p_to: params.to,
-    p_branch: params.branch ?? null,
-  });
+  const branch = params.branch ?? null;
+  const includeDaily = sameCalendarMonth(params.from, params.to);
 
-  if (error) {
-    throw new Error(error.message || "Unable to load income overview");
+  if (!shouldParallelizeCompare(params.from, params.to)) {
+    const { data, error } = await supabase.rpc("fn_bi_income_overview", {
+      p_from: params.from,
+      p_to: params.to,
+      p_branch: branch,
+      p_include_previous: true,
+      p_include_daily: includeDaily,
+    });
+
+    if (error) {
+      throw new Error(error.message || "โหลดรายงานกำไรขาดทุนไม่สำเร็จ");
+    }
+
+    return normalizeIncomeOverview(data);
   }
 
-  return normalizeIncomeOverview(data);
+  const prev = previousEqualSpan(params.from, params.to);
+  const [currentRes, previousRes] = await Promise.all([
+    supabase.rpc("fn_bi_income_overview", {
+      p_from: params.from,
+      p_to: params.to,
+      p_branch: branch,
+      p_include_previous: false,
+      p_include_daily: includeDaily,
+    }),
+    supabase.rpc("fn_bi_income_overview", {
+      p_from: prev.previous_from,
+      p_to: prev.previous_to,
+      p_branch: branch,
+      p_include_previous: false,
+      p_include_daily: false,
+    }),
+  ]);
+
+  if (currentRes.error) {
+    throw new Error(
+      currentRes.error.message || "โหลดรายงานกำไรขาดทุนไม่สำเร็จ"
+    );
+  }
+  if (previousRes.error) {
+    throw new Error(
+      previousRes.error.message || "โหลดรายงานกำไรขาดทุนไม่สำเร็จ"
+    );
+  }
+
+  const overview = normalizeIncomeOverview(currentRes.data);
+  const previous = normalizeIncomeOverview(previousRes.data);
+
+  return {
+    ...overview,
+    previous_from: prev.previous_from,
+    previous_to: prev.previous_to,
+    previous_summary: {
+      revenue_net: previous.summary.revenue_net,
+      cogs: previous.summary.cogs,
+      gross_profit: previous.summary.gross_profit,
+      gross_margin_pct: previous.summary.gross_margin_pct,
+      opex: previous.summary.opex,
+      net_income: previous.summary.net_income,
+      net_margin_pct: previous.summary.net_margin_pct,
+    },
+  };
 }
 
 function parseBlankCostLines(value: unknown): BiIncomeBlankCostLine[] {
@@ -183,7 +265,7 @@ export async function fetchIncomeBlankCosts(
   });
 
   if (error) {
-    throw new Error(error.message || "Unable to load blank cost lines");
+    throw new Error(error.message || "โหลดรายการต้นทุนว่างไม่สำเร็จ");
   }
 
   return normalizeIncomeBlankCosts(data);

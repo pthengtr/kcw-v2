@@ -14,6 +14,8 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public, curated_kcw, raw_kcw, billgen
+SET work_mem = '64MB'
+SET statement_timeout = '60s'
 AS $$
 DECLARE
   v_result jsonb;
@@ -63,7 +65,8 @@ BEGIN
   END;
 
   WITH
-  register AS (
+  -- Materialize once: register feeds sales/purchase/expense filters many times.
+  register AS MATERIALIZED (
     SELECT
       bill_date,
       branch,
