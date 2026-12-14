@@ -6,11 +6,22 @@ import { BI_PAGE_KEYS } from "@/lib/auth/rbac-pages";
 import { fetchIncomeStatementOverview } from "@/lib/bi/income-statement-queries";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+/** YTD all-branches VAT+expense can take ~20s; default Vercel limit returns non-JSON. */
+export const maxDuration = 60;
+
 const QuerySchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   branch: z.enum(["HQ", "SYP"]).optional(),
 });
+
+function publicErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (/timeout|canceling statement|57014/i.test(message)) {
+    return "โหลดช้าเกินกำหนด ลองรีเฟรชอีกครั้ง หรือเลือกช่วงที่สั้นลง";
+  }
+  return "โหลดรายงานกำไรขาดทุน (เฉพาะส่งบัญชี) ไม่สำเร็จ กรุณาลองใหม่";
+}
 
 export async function GET(req: Request) {
   const permCheck = await requirePermission(BI_PAGE_KEYS.incomeStatement);
@@ -49,9 +60,10 @@ export async function GET(req: Request) {
     return NextResponse.json({ overview });
   } catch (error) {
     console.error("bi income-statement overview", error);
-    return NextResponse.json(
-      { error: "โหลดรายงานกำไรขาดทุน (เฉพาะส่งบัญชี) ไม่สำเร็จ กรุณาลองใหม่" },
-      { status: 500 }
-    );
+    const message = publicErrorMessage(error);
+    const status = /ช้า|timeout|canceling statement|57014/i.test(message)
+      ? 504
+      : 500;
+    return NextResponse.json({ error: message }, { status });
   }
 }
