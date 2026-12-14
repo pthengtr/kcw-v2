@@ -1,7 +1,7 @@
 -- Income BI overview: gross margin (line revenue − last-purchase COGS) − app opex.
 -- See docs/bi/kcw-income-data-dictionary.md and sales dictionary §8.5 / §6.7.
--- Perf: window line-gross (no re-agg join), work_mem, expense date indexes,
--- single-pass summary aggregates. Same P&L formulas as before.
+-- Perf: window line-gross (no re-agg join), work_mem/parallel, expense+sales indexes,
+-- skip empty previous window / daily when requested. Same P&L formulas as before.
 
 CREATE INDEX IF NOT EXISTS expense_receipt_receipt_date_idx
   ON public.expense_receipt (receipt_date);
@@ -12,18 +12,27 @@ CREATE INDEX IF NOT EXISTS expense_general_entry_date_idx
 CREATE INDEX IF NOT EXISTS expense_entry_receipt_uuid_idx
   ON public.expense_entry (receipt_uuid);
 
+CREATE INDEX IF NOT EXISTS fact_sales_all_billdate_branch_billno_idx
+  ON curated_kcw.fact_sales_all ("BILLDATE", "BRANCH", "BILLNO");
+
+CREATE INDEX IF NOT EXISTS fact_sales_bills_all_billdate_branch_billno_idx
+  ON curated_kcw.fact_sales_bills_all ("BILLDATE", "BRANCH", "BILLNO");
+
 CREATE OR REPLACE FUNCTION public.fn_bi_income_overview(
   p_from date,
   p_to date,
   p_branch text DEFAULT NULL,
-  p_timezone text DEFAULT 'Asia/Bangkok'
+  p_timezone text DEFAULT 'Asia/Bangkok',
+  p_include_previous boolean DEFAULT true,
+  p_include_daily boolean DEFAULT true
 )
 RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public, curated_kcw
-SET work_mem = '64MB'
+SET work_mem = '128MB'
+SET max_parallel_workers_per_gather = 4
 SET statement_timeout = '60s'
 AS $$
 DECLARE
@@ -31,6 +40,8 @@ DECLARE
   v_prev_from date;
   v_prev_to date;
   v_span int;
+  v_include_previous boolean := COALESCE(p_include_previous, true);
+  v_include_daily boolean := COALESCE(p_include_daily, true);
 BEGIN
   IF p_from IS NULL OR p_to IS NULL OR p_from > p_to THEN
     RAISE EXCEPTION 'Invalid date range';
@@ -41,8 +52,14 @@ BEGIN
   END IF;
 
   v_span := (p_to - p_from);
-  v_prev_to := p_from - 1;
-  v_prev_from := v_prev_to - v_span;
+  IF v_include_previous THEN
+    v_prev_to := p_from - 1;
+    v_prev_from := v_prev_to - v_span;
+  ELSE
+    -- Empty previous window: keep prev_* CTEs cheap (no rows).
+    v_prev_to := p_from - 2;
+    v_prev_from := p_from - 1;
+  END IF;
 
   WITH bills AS (
     SELECT
@@ -602,17 +619,20 @@ BEGIN
       ) ORDER BY amount DESC)
       FROM opex_by_category
     ), '[]'::jsonb),
-    'trend_daily', COALESCE((
-      SELECT jsonb_agg(jsonb_build_object(
-        'period', period,
-        'revenue_net', revenue_net,
-        'cogs', cogs,
-        'gross_profit', gross_profit,
-        'opex', opex,
-        'net_income', net_income
-      ) ORDER BY period)
-      FROM trend_daily
-    ), '[]'::jsonb),
+    'trend_daily', CASE
+      WHEN NOT v_include_daily THEN '[]'::jsonb
+      ELSE COALESCE((
+        SELECT jsonb_agg(jsonb_build_object(
+          'period', period,
+          'revenue_net', revenue_net,
+          'cogs', cogs,
+          'gross_profit', gross_profit,
+          'opex', opex,
+          'net_income', net_income
+        ) ORDER BY period)
+        FROM trend_daily
+      ), '[]'::jsonb)
+    END,
     'trend_monthly', COALESCE((
       SELECT jsonb_agg(jsonb_build_object(
         'period', period,
@@ -630,7 +650,7 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION public.fn_bi_income_overview(date, date, text, text) IS
-  'Income BI: margin on lines with LAST_PURCHASE_COST only; blank-cost lines excluded from totals but counted for drilldown; − app opex; HQ ออนไลน์→ONLINE. Window line-gross + work_mem for YTD.';
+COMMENT ON FUNCTION public.fn_bi_income_overview(date, date, text, text, boolean, boolean) IS
+  'Income BI: margin on lines with LAST_PURCHASE_COST only; blank-cost lines excluded from totals but counted for drilldown; − app opex; HQ ออนไลน์→ONLINE. Window line-gross + work_mem; optional skip previous/daily.';
 
-GRANT EXECUTE ON FUNCTION public.fn_bi_income_overview(date, date, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.fn_bi_income_overview(date, date, text, text, boolean, boolean) TO service_role;

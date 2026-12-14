@@ -115,7 +115,7 @@ revoke execute on function public.fn_bi_product_search(text, integer) from authe
 revoke execute on function public.fn_bi_product_sales_lines(text, date, date, text) from authenticated, anon, public;
 revoke execute on function public.fn_bi_product_sales(text, date, date, text, integer) from authenticated, anon, public;
 revoke execute on function public.fn_bi_expense_overview(date, date, uuid, text, integer, text) from authenticated, anon, public;
-revoke execute on function public.fn_bi_income_overview(date, date, text, text) from authenticated, anon, public;
+revoke execute on function public.fn_bi_income_overview(date, date, text, text, boolean, boolean) from authenticated, anon, public;
 revoke execute on function public.fn_bi_income_blank_costs(date, date, text, integer) from authenticated, anon, public;
 revoke execute on function public.fn_bi_vat_overview(date, date, text, date, text) from authenticated, anon, public;
 
@@ -127,6 +127,6 @@ grant execute on function public.fn_bi_product_search(text, integer) to service_
 grant execute on function public.fn_bi_product_sales_lines(text, date, date, text) to service_role;
 grant execute on function public.fn_bi_product_sales(text, date, date, text, integer) to service_role;
 grant execute on function public.fn_bi_expense_overview(date, date, uuid, text, integer, text) to service_role;
-grant execute on function public.fn_bi_income_overview(date, date, text, text) to service_role;
+grant execute on function public.fn_bi_income_overview(date, date, text, text, boolean, boolean) to service_role;
 grant execute on function public.fn_bi_income_blank_costs(date, date, text, integer) to service_role;
 grant execute on function public.fn_bi_vat_overview(date, date, text, date, text) to service_role;
