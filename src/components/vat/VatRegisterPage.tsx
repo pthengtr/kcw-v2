@@ -35,6 +35,7 @@ import ToBillDialog from "@/components/sales/ToBillDialog";
 import { cn } from "@/lib/utils";
 import VatOnlineBillSheet from "@/components/vat/VatOnlineBillSheet";
 import VatReceiptSheet from "@/components/vat/VatReceiptSheet";
+import VatWarehouseSyncBar from "@/components/vat/VatWarehouseSyncBar";
 import { isGeneratedVatBill } from "@/lib/vat/generated-bill";
 import { isOnlineTaxVatBill } from "@/lib/vat/online-bill";
 import {
@@ -702,18 +703,24 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
             </Button>
           </div>
         </div>
-        {tracking ? null : (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={excelDisabled}
-            title={excelTitle}
-            onClick={() => void downloadExcel()}
-          >
-            {downloading ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
-            ดาวน์โหลด Excel
-          </Button>
-        )}
+        <div className="flex flex-col items-stretch gap-2 sm:items-end">
+          <VatWarehouseSyncBar
+            canSync={!readOnly}
+            onSynced={() => void load()}
+          />
+          {tracking ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={excelDisabled}
+              title={excelTitle}
+              onClick={() => void downloadExcel()}
+            >
+              {downloading ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
+              ดาวน์โหลด Excel
+            </Button>
+          )}
+        </div>
       </div>
 
       <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">

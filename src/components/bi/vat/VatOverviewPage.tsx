@@ -41,6 +41,8 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 
+import VatWarehouseSyncBar from "@/components/vat/VatWarehouseSyncBar";
+
 import VatBranchTable from "./VatBranchTable";
 import VatDocTable from "./VatDocTable";
 import VatForecastCard from "./VatForecastCard";
@@ -224,20 +226,23 @@ export default function VatOverviewPage() {
               ) : null}
             </p>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void load()}
-            disabled={loading}
-            className="self-start"
-          >
-            {loading ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCcw className="mr-2 h-4 w-4" />
-            )}
-            รีเฟรช
-          </Button>
+          <div className="flex flex-col items-stretch gap-2 sm:items-end">
+            <VatWarehouseSyncBar canSync onSynced={() => void load()} />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void load()}
+              disabled={loading}
+              className="self-start sm:self-end"
+            >
+              {loading ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCcw className="mr-2 h-4 w-4" />
+              )}
+              รีเฟรช
+            </Button>
+          </div>
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

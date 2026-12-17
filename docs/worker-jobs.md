@@ -97,6 +97,7 @@ Poll with `select ... from ops.job_queue where id = :id` until `done` / `failed`
 | `bank_statement_import` | HQ-PC | `{ "task":"bank_statement_import" }` — BAT: BRDET/BPDET + Drive statement Excel → `bank.statement_*` (web UI uses Edge Function instead; see below) |
 | `syp_raw` | SYP-PC | `{ "task","site":"SYP" }` |
 | `hq_raw` / `hq_full` | HQ-PC | `{ "task","site":"HQ" }` |
+| `sync_vat` | HQ-UBUNTU-SERVER (preferred) / HQ-PC | `{ "task":"sync_vat", "site":"HQ", "batch_id" }` — on-demand VAT warehouse refresh |
 
 When adding a type here, update kcw-api LINE triggers the same way so chat and web stay aligned.
 
@@ -141,6 +142,15 @@ New features almost never need new queue tables — only new `job_type` values a
 - Source: [`supabase/functions/generate-bank-statement-report/`](../supabase/functions/generate-bank-statement-report/).
 - Auth: same RBAC gate as import (`bank_statement_sync` or `admin`). Client helper: `src/lib/bank/statement-report.ts` + `StatementReportDialog`.
 - Docs: [bank-statement-upload.md](./bank-statement-upload.md).
+
+### VAT warehouse sync from `/vat-register` and `/bi/vat` (kcw-v2)
+
+- Job: `sync_vat` — one HQ row. The HQ worker extracts live PARTS9 `PIMAS`/`PIDET` and HQ+SYP `SIMAS`/`SIDET`, uploads purchase raws, rebuilds curated sales facts, and catch-up TAR.
+- UI **อัปเดตข้อมูลล่าสุด** → `POST /api/vat/sync`, poll `GET /api/vat/sync/:jobId`. Meta `GET /api/vat/sync` includes `lastIngestedAt` (older of purchase raw and sales facts) and any in-flight job.
+- Before insert: if a recent (`< 60 min`) `sync_vat` is `pending`/`running`, return **already running**.
+- Gate: HQ worker online (~30s). The job refuses to start while `kcw-hq-full` / HQ raw extract is running.
+- Service-role RPCs: `fn_vat_find_inflight_sync()`, `fn_vat_enqueue_sync(p_requested_by)`, `fn_vat_last_ingested_at()` — see [bi/sql/fn_vat_sync_ops.sql](./bi/sql/fn_vat_sync_ops.sql).
+- Worker script: kcw-analytics `worker_tasks/linux/sync_vat.sh` (`python -m src.kcw.pipeline sync-vat`).
 
 ### Inventory sync from `/po` (kcw-v2)
 
