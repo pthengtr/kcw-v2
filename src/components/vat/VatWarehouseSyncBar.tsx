@@ -135,27 +135,30 @@ export default function VatWarehouseSyncBar({
   }
 
   const busy = syncing || Boolean(meta?.inFlightJob);
+  const lastUpdateLabel = !meta
+    ? "กำลังโหลด…"
+    : meta.lastIngestedAt
+      ? formatPoTs(meta.lastIngestedAt)
+      : "ยังไม่มีข้อมูล";
 
   return (
     <div className="flex flex-col items-stretch gap-1 sm:items-end">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="text-xs text-slate-600">
-          ข้อมูล PARTS9 ล่าสุด: {formatPoTs(meta?.lastIngestedAt)}
-          {meta ? (meta.workerOnline ? "" : " · HQ worker ออฟไลน์") : ""}
-        </p>
-        {canSync ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => void handleSync()}
-          >
-            {busy ? <Loader2 className="animate-spin" /> : <RefreshCcw />}
-            อัปเดตข้อมูลล่าสุด
-          </Button>
-        ) : null}
-      </div>
+      {canSync ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => void handleSync()}
+        >
+          {busy ? <Loader2 className="animate-spin" /> : <RefreshCcw />}
+          อัปเดตข้อมูลล่าสุด
+        </Button>
+      ) : null}
+      <p className="text-xs text-slate-600 sm:text-right">
+        อัปเดตข้อมูลล่าสุด {lastUpdateLabel}
+        {meta && !meta.workerOnline ? " · HQ worker ออฟไลน์" : ""}
+      </p>
       {message ? (
         <p className="text-xs text-slate-600 sm:text-right">{message}</p>
       ) : null}
