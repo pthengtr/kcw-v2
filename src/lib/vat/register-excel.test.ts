@@ -207,6 +207,90 @@ describe("vat workbook files", () => {
     expect(summary?.rows[0][2]).toBe("คุณลูกค้าทั่วไป");
   });
 
+  it("keeps cancelled credit notes on the sales book with zero amounts", () => {
+    const cancelledRows = [
+      line({
+        sheet: "CNTAD",
+        side: "sales",
+        bill_no: "CNTAD6911-012",
+        bill_date: "2026-11-14",
+        before_vat: -1116.82,
+        vat: -78.18,
+        after_vat: -1195,
+      }),
+      line({
+        sheet: "CNTAD",
+        side: "sales",
+        bill_no: "CNTAD6911-013",
+        bill_date: "2026-11-16",
+        before_vat: -15560.75,
+        vat: -1089.25,
+        after_vat: -16650,
+        canceled: true,
+        accounting_unused: true,
+      }),
+      line({
+        sheet: "CNTAD",
+        side: "sales",
+        bill_no: "CNTAD6911-014",
+        bill_date: "2026-11-16",
+        before_vat: -15560.75,
+        vat: -1089.25,
+        after_vat: -16650,
+        canceled: true,
+        accounting_unused: true,
+      }),
+      line({
+        sheet: "CNTAD",
+        side: "sales",
+        bill_no: "CNTAD6911-015",
+        bill_date: "2026-11-17",
+        before_vat: -1112.14,
+        vat: -77.86,
+        after_vat: -1190,
+      }),
+      line({
+        sheet: "3CNTAD",
+        side: "sales",
+        branch: "SYP",
+        bill_no: "3CNTAD6911-002",
+        bill_date: "2026-11-16",
+        before_vat: -100,
+        vat: -7,
+        after_vat: -107,
+        canceled: true,
+      }),
+    ];
+    const [hq] = vatRegisterWorkbookFiles(cancelledRows, {
+      month: "2026-11",
+      branch: "HQ",
+      side: "sales",
+    });
+    const cntad = hq.sheets.find((sheet) => sheet.name === "CNTAD");
+    expect(cntad?.rows.map((row) => row[2])).toEqual([
+      "CNTAD6911-012",
+      "CNTAD6911-013",
+      "CNTAD6911-014",
+      "CNTAD6911-015",
+      "รวม",
+    ]);
+    expect(cntad?.rows[1][5]).toBe(0);
+    expect(cntad?.rows[1][8]).toBe("ยกเลิก");
+    expect(cntad?.rows[2][8]).toBe("ยกเลิก");
+    expect(cntad?.rows[4][5]).toBe(-2228.96);
+    expect(cntad?.rows[4][7]).toBe(-2385);
+
+    const [syp] = vatRegisterWorkbookFiles(cancelledRows, {
+      month: "2026-11",
+      branch: "SYP",
+      side: "sales",
+    });
+    const branch = syp.sheets.find((sheet) => sheet.name === "3CNTAD");
+    expect(branch?.rows.map((row) => row[2])).toEqual(["CNTAD6911-002", "รวม"]);
+    expect(branch?.rows[0][8]).toBe("ยกเลิก");
+    expect(branch?.rows[1][7]).toBe(0);
+  });
+
   it("keeps empty purchase sheets and writes a SYP sales book", () => {
     const files = vatRegisterWorkbookFiles(rows, {
       month: "2026-10",

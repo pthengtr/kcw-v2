@@ -257,7 +257,12 @@ function BillDetailBody({
   const discount = billDiscountToShow(lineSum, bill.beforetax, bill.discount ?? 0);
 
   return (
-    <div className="flex flex-col gap-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div className="relative flex flex-col gap-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      {bill.canceled ? (
+        <div className="pointer-events-none absolute inset-x-0 top-24 text-center text-6xl font-extrabold tracking-widest text-red-700/30 -rotate-12">
+          ยกเลิก
+        </div>
+      ) : null}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg border px-3 py-3 text-sm">
         {source === "sales" ? (
           <>

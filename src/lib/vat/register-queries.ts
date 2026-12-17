@@ -108,6 +108,7 @@ function mapVatRegisterRow(row: Record<string, unknown>): VatRegisterRow {
     watch_invoice: row.watch_invoice === true,
     watch_receipt: row.watch_receipt === true,
     accounting_unused: row.accounting_unused === true,
+    canceled: row.canceled === true || row.canceled === "true" || row.canceled === "Y",
     full_invoice_docno: null,
   };
 }
@@ -150,9 +151,15 @@ export async function fetchVatRegister(
   if (!Array.isArray(data)) return { rows: [], incomplete: false };
 
   const rows = (data as Record<string, unknown>[]).map(mapVatRegisterRow);
-  const withCreditors = await attachPurchaseCreditors(
+  const withCanceled = await attachCanceledFlags(
     supabase,
     rows,
+    input.monthStart,
+    monthEndIso(input.monthStart)
+  );
+  const withCreditors = await attachPurchaseCreditors(
+    supabase,
+    withCanceled,
     input.monthStart,
     monthEndIso(input.monthStart)
   );
@@ -197,9 +204,15 @@ export async function fetchVatRegisterRange(
   if (!Array.isArray(data)) return [];
 
   const rows = (data as Record<string, unknown>[]).map(mapVatRegisterRow);
-  const withCreditors = await attachPurchaseCreditors(
+  const withCanceled = await attachCanceledFlags(
     supabase,
     rows,
+    input.from,
+    input.to
+  );
+  const withCreditors = await attachPurchaseCreditors(
+    supabase,
+    withCanceled,
     input.from,
     input.to
   );
@@ -297,6 +310,57 @@ type PurchaseBillMeta = {
    */
   noteNo: string | null;
 };
+
+function isCanceledFlag(value: unknown): boolean {
+  if (value === true) return true;
+  const text = asString(value).trim().toUpperCase();
+  return text === "Y" || text === "TRUE";
+}
+
+/**
+ * Sales JSON already carries `canceled` for HQ and branch 00003 parts9 bills.
+ * Purchase PIMAS cancel is not on the JSON payload, so fill it from source.
+ */
+async function attachCanceledFlags(
+  supabase: SupabaseClient,
+  rows: VatRegisterRow[],
+  fromDate: string,
+  toDate: string
+): Promise<VatRegisterRow[]> {
+  const purchaseWanted = rows.some(
+    (row) => row.side === "purchase" && row.source !== "expense" && !row.canceled
+  );
+  if (!purchaseWanted) return rows;
+
+  const purchaseCanceled = new Set<string>();
+  const { data, error } = await supabase
+    .schema("raw_kcw")
+    .from("raw_hq_pimas_purchase_bills")
+    .select("BILLNO, CANCELED")
+    .eq("CANCELED", "Y")
+    .gte("BILLDATE", shiftIsoDate(fromDate, -45))
+    .lte("BILLDATE", shiftIsoDate(toDate, 45))
+    .limit(2000);
+  if (error || !Array.isArray(data)) return rows;
+  for (const record of data as Record<string, unknown>[]) {
+    if (!isCanceledFlag(record.CANCELED)) continue;
+    const billNo = asString(record.BILLNO).trim().toUpperCase();
+    if (billNo) purchaseCanceled.add(billNo);
+  }
+  if (purchaseCanceled.size === 0) return rows;
+
+  return rows.map((row) => {
+    if (row.canceled) return row;
+    if (
+      row.side === "purchase" &&
+      row.source !== "expense" &&
+      purchaseCanceled.has(row.bill_no.trim().toUpperCase())
+    ) {
+      return { ...row, canceled: true };
+    }
+    return row;
+  });
+}
 
 /** Shift YYYY-MM-DD by whole UTC days (purchase meta window padding). */
 function shiftIsoDate(iso: string, days: number): string {

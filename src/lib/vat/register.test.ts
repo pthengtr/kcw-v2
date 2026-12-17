@@ -19,6 +19,8 @@ import {
   summarizeVatRegister,
   VAT_MISSING_TAX_INVOICE_NO,
   summarizeVatRegisterMoney,
+  vatRegisterCanceled,
+  vatRegisterExcludedFromTotals,
   toggleVatSheetSelection,
   vatBillDrill,
   vatLineKey,
@@ -1175,6 +1177,64 @@ describe("vat register search and accounting use", () => {
       used: 1,
       unused: 1,
     });
+  });
+
+  it("keeps cancelled bills on the default used list and out of tax totals", () => {
+    const cancelled = {
+      ...line,
+      bill_no: "CNTAD6911-013",
+      display_bill_no: "CNTAD6911-013",
+      sheet: "CNTAD",
+      accounting_unused: true,
+      canceled: true,
+      before_vat: -15560.75,
+      vat: -1089.25,
+      after_vat: -16650,
+    };
+    const next = {
+      ...line,
+      bill_no: "CNTAD6911-015",
+      display_bill_no: "CNTAD6911-015",
+      sheet: "CNTAD",
+      paid_status: "unpaid" as const,
+    };
+    const rows = [cancelled, next];
+    expect(vatRegisterCanceled(cancelled)).toBe(true);
+    expect(vatRegisterExcludedFromTotals(cancelled)).toBe(true);
+    expect(
+      filterVatRegisterRows(rows, { query: "", kpi: null, accountUse: "USED" }).map(
+        (row) => row.bill_no
+      )
+    ).toEqual(["CNTAD6911-013", "CNTAD6911-015"]);
+    expect(filterVatRegisterRows(rows, { query: "CNTAD6911-013", kpi: null })).toEqual([
+      cancelled,
+    ]);
+    expect(
+      filterVatRegisterRows(rows, { query: "", kpi: "unpaid", accountUse: "USED" }).map(
+        (row) => row.bill_no
+      )
+    ).toEqual(["CNTAD6911-015"]);
+    expect(summarizeVatRegisterMoney(rows)).toEqual({
+      before: 100,
+      vat: 7,
+      after: 107,
+      used: 1,
+      unused: 1,
+    });
+    expect(
+      vatInvoiceOutstanding({
+        ...cancelled,
+        bill_date: "2026-11-16",
+        invoice_count: 0,
+        receipt_count: 0,
+        paid_status: "unpaid",
+        paid_on: null,
+        watch_invoice: false,
+        watch_receipt: false,
+        source: "parts9",
+        full_invoice_docno: null,
+      })
+    ).toBe(false);
   });
 
   it("keeps an unused bill in search results until a status chip is on", () => {
