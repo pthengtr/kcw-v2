@@ -74,6 +74,8 @@ import {
   vatLineKey,
   vatReceiptDateFromUpload,
   vatReceiptOutstanding,
+  vatRegisterCanceled,
+  vatRegisterExcludedFromTotals,
   vatRegisterInDateRange,
   vatRegisterInUploadDateRange,
   vatRegisterMatchesQuery,
@@ -226,6 +228,9 @@ function vatCell(id: VatRegisterColumnId, row: VatRegisterRow, index: number): R
         </span>
       );
     case "status":
+      if (vatRegisterCanceled(row)) {
+        return <span className="font-medium text-red-600">ยกเลิก</span>;
+      }
       return paymentLabel(row) ?? "—";
     case "docs":
       {
@@ -404,7 +409,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
   );
 
   const inUseRows = useMemo(
-    () => datedRows.filter((row) => !row.accounting_unused),
+    () => datedRows.filter((row) => !vatRegisterExcludedFromTotals(row)),
     [datedRows]
   );
   const kpis = useMemo(() => summarizeVatRegister(inUseRows), [inUseRows]);
@@ -1175,7 +1180,13 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <p className="text-xs text-slate-600">
-                      {paid ? `${paid} · ` : ""}
+                      {vatRegisterCanceled(row) ? (
+                        <span className="font-medium text-red-600">ยกเลิก · </span>
+                      ) : paid ? (
+                        `${paid} · `
+                      ) : (
+                        ""
+                      )}
                       {documentLabel(row)}
                     </p>
                     <AccountingUnusedToggle
@@ -1568,6 +1579,9 @@ function BillNumber({ row }: { row: VatRegisterRow }) {
         <span className="block text-xs font-normal text-slate-500">
           ออกใบเต็มแล้ว: {row.full_invoice_docno}
         </span>
+      ) : null}
+      {vatRegisterCanceled(row) ? (
+        <span className="block text-xs font-medium text-red-600">ยกเลิก</span>
       ) : null}
     </span>
   );
@@ -2514,6 +2528,7 @@ function LineDialog({
                 {purchaseShowsBnRef(row) && row.bill_no.trim()
                   ? ` · BN ${row.bill_no}`
                   : ""}
+                {vatRegisterCanceled(row) ? " · ยกเลิก" : ""}
               </DialogTitle>
               {row.full_invoice_docno ? (
                 <p className="text-sm text-slate-600">ออกใบเต็มแล้ว: {row.full_invoice_docno}</p>

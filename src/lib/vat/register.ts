@@ -240,9 +240,28 @@ export type VatRegisterRow = {
   expense_invoice_image_count?: number;
   /** Accounting left this line out of the book. Totals skip it. */
   accounting_unused: boolean;
+  /**
+   * Source document was cancelled (Parts9 CANCELED=Y). Stays on the book in
+   * bill-number order with status ยกเลิก; amounts stay out of tax totals.
+   */
+  canceled?: boolean;
   /** Issued full invoice that replaces this abbreviated TAD. Totals skip the TAD. */
   full_invoice_docno: string | null;
 };
+
+/** True when the source bill / purchase invoice was cancelled. */
+export function vatRegisterCanceled(
+  row: Pick<VatRegisterRow, "canceled">
+): boolean {
+  return row.canceled === true;
+}
+
+/** Lines that stay visible for sequence but must not enter tax or outstanding sums. */
+export function vatRegisterExcludedFromTotals(
+  row: Pick<VatRegisterRow, "accounting_unused" | "canceled">
+): boolean {
+  return row.accounting_unused || vatRegisterCanceled(row);
+}
 
 export type VatRegisterFile = {
   id: string;
@@ -662,6 +681,7 @@ type VatDocTrackRow = Pick<
   | "watch_invoice"
   | "watch_receipt"
   | "accounting_unused"
+  | "canceled"
   | "expense_image_count"
   | "expense_images_as_invoice"
   | "expense_invoice_image_count"
@@ -674,7 +694,7 @@ export function vatInvoiceOutstanding(
   row: VatDocTrackRow,
   cutoff: string = VAT_DOC_TRACK_FROM
 ): boolean {
-  if (row.accounting_unused) return false;
+  if (row.accounting_unused || vatRegisterCanceled(row)) return false;
   if (row.source === "to_bill" || row.full_invoice_docno) return false;
   if (vatInvoiceCount(row) > 0) return false;
   if (row.watch_invoice) return true;
@@ -690,7 +710,7 @@ export function vatReceiptOutstanding(
   row: VatDocTrackRow,
   cutoff: string = VAT_DOC_TRACK_FROM
 ): boolean {
-  if (row.accounting_unused) return false;
+  if (row.accounting_unused || vatRegisterCanceled(row)) return false;
   if (!vatRequiresReceipt(row.sheet)) return false;
   if (row.receipt_count > 0) return false;
   if (row.watch_receipt) return true;
@@ -1025,6 +1045,7 @@ export function applyIssuedFullInvoices(
       invoice_count: 1,
       receipt_count: 0,
       accounting_unused: false,
+      canceled: false,
       full_invoice_docno: null,
     });
   }
@@ -1043,7 +1064,10 @@ export type VatRegisterMoneyTotals = {
 
 /** Money totals for the lines accounting uses. Unused lines are counted, not summed. */
 export function summarizeVatRegisterMoney(
-  rows: Pick<VatRegisterRow, "before_vat" | "vat" | "after_vat" | "accounting_unused">[]
+  rows: Pick<
+    VatRegisterRow,
+    "before_vat" | "vat" | "after_vat" | "accounting_unused" | "canceled"
+  >[]
 ): VatRegisterMoneyTotals {
   const totals: VatRegisterMoneyTotals = {
     before: 0,
@@ -1053,6 +1077,10 @@ export function summarizeVatRegisterMoney(
     unused: 0,
   };
   for (const row of rows) {
+    if (vatRegisterCanceled(row)) {
+      if (row.accounting_unused) totals.unused += 1;
+      continue;
+    }
     if (row.accounting_unused) {
       totals.unused += 1;
       continue;
@@ -1074,6 +1102,7 @@ type VatRegisterListRow = Pick<
   | "party_code"
   | "tax_id"
   | "accounting_unused"
+  | "canceled"
   | "sheet"
   | "invoice_count"
   | "receipt_count"
@@ -1169,7 +1198,15 @@ export function filterVatRegisterRows<T extends VatRegisterListRow>(
     if (!vatRegisterInDateRange(row, input.dateFrom, input.dateTo)) return false;
     if (!vatRegisterInUploadDateRange(row, input.uploadFrom, input.uploadTo)) return false;
     if (!vatRegisterMatchesQuery(row, input.query)) return false;
-    if (accountUse === "USED" && row.accounting_unused) return false;
+    // Cancelled bills stay on the default "บัญชีใช้" list so the bill sequence
+    // does not skip, even when staff also marked the line unused.
+    if (
+      accountUse === "USED" &&
+      row.accounting_unused &&
+      !vatRegisterCanceled(row)
+    ) {
+      return false;
+    }
     if (accountUse === "UNUSED" && !row.accounting_unused) return false;
     return true;
   });
@@ -1178,8 +1215,10 @@ export function filterVatRegisterRows<T extends VatRegisterListRow>(
   const searching = input.query.trim() !== "";
   return matched.filter(
     (row) =>
-      (searching && row.accounting_unused) ||
-      (!row.accounting_unused && vatRegisterKpiMatch(row, kpi))
+      (searching && (row.accounting_unused || vatRegisterCanceled(row))) ||
+      (!row.accounting_unused &&
+        !vatRegisterCanceled(row) &&
+        vatRegisterKpiMatch(row, kpi))
   );
 }
 

@@ -26,6 +26,7 @@ type ReceiptLine = {
 type ReceiptBill = {
   billno: string;
   bill_date: string | null;
+  canceled: boolean;
   lines: ReceiptLine[];
 };
 
@@ -60,6 +61,7 @@ export default function VatReceiptSheet({ row }: { row: VatRegisterRow }) {
         const json = (await res.json()) as {
           billno?: string;
           bill_date?: string | null;
+          canceled?: boolean;
           lines?: Array<Record<string, unknown>>;
           error?: string;
         };
@@ -68,6 +70,7 @@ export default function VatReceiptSheet({ row }: { row: VatRegisterRow }) {
         setBill({
           billno: String(json.billno ?? row.bill_no),
           bill_date: json.bill_date ?? row.bill_date,
+          canceled: json.canceled === true || row.canceled === true,
           lines: (json.lines ?? []).map((line) => ({
             bcode: line.bcode ? String(line.bcode) : null,
             detail: line.detail ? String(line.detail) : null,
@@ -89,12 +92,18 @@ export default function VatReceiptSheet({ row }: { row: VatRegisterRow }) {
     return () => {
       cancelled = true;
     };
-  }, [row.bill_date, row.bill_no, row.sheet]);
+  }, [row.bill_date, row.bill_no, row.canceled, row.sheet]);
 
   const totals = receiptTotals((bill?.lines ?? []).map((line) => line.amount));
+  const canceled = bill?.canceled === true || row.canceled === true;
 
   return (
-    <section className="grid gap-3 rounded border border-slate-300 bg-white p-4 text-sm text-slate-900 print:border-0 print:p-[8mm]">
+    <section className="relative grid gap-3 rounded border border-slate-300 bg-white p-4 text-sm text-slate-900 print:border-0 print:p-[8mm]">
+      {canceled ? (
+        <div className="pointer-events-none absolute inset-x-0 top-[28%] text-center text-6xl font-extrabold tracking-widest text-red-700/30 -rotate-12">
+          ยกเลิก
+        </div>
+      ) : null}
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-base font-semibold">{company.name}</p>

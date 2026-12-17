@@ -1,5 +1,6 @@
 import {
   VAT_MISSING_TAX_INVOICE_NO,
+  vatRegisterCanceled,
   type VatRegisterRow,
   type VatRegisterSide,
 } from "@/lib/vat/register";
@@ -230,10 +231,12 @@ function round2(value: number): number {
  * Manual "บัญชีไม่ใช้" stays out of Excel. A TAD replaced by an issued TO still
  * appears on the TAD sheet with zero amounts, status ยกเลิก, and the TO reference —
  * same sequence-preserving idea as canceled SIMAS bills in notebook 32.
+ * Source-cancelled bills stay on the sheet even when also marked unused.
  */
 function includeInExcelBook(row: VatRegisterRow): boolean {
   // DOC export already drops purchase-without-invoice via fetchVatRegister;
   // BOOK export still lists those lines (they belong on the bill-month book).
+  if (vatRegisterCanceled(row)) return true;
   if (!row.accounting_unused) return true;
   return Boolean(row.full_invoice_docno?.trim());
 }
@@ -249,6 +252,7 @@ function bookLines(
     .map((row) => {
       const toRef = row.full_invoice_docno?.trim() ?? "";
       const replacedByTo = row.accounting_unused && toRef !== "";
+      const canceled = vatRegisterCanceled(row) || replacedByTo;
       const display =
         billMode === "purchase"
           ? row.display_bill_no.trim() || VAT_MISSING_TAX_INVOICE_NO
@@ -259,10 +263,10 @@ function bookLines(
         bill: display,
         party: vatBuyerName(sheet, row.party_name),
         taxId: (row.tax_id ?? "").trim(),
-        before: replacedByTo ? 0 : row.before_vat,
-        vat: replacedByTo ? 0 : row.vat,
-        after: replacedByTo ? 0 : row.after_vat,
-        detail: replacedByTo ? "ยกเลิก" : (row.detail ?? "").trim(),
+        before: canceled ? 0 : row.before_vat,
+        vat: canceled ? 0 : row.vat,
+        after: canceled ? 0 : row.after_vat,
+        detail: canceled ? "ยกเลิก" : (row.detail ?? "").trim(),
         remark: replacedByTo ? `อ้างอิง ${toRef}` : (row.remark ?? "").trim(),
       };
     })
