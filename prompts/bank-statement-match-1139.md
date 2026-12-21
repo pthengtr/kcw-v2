@@ -36,12 +36,21 @@ Scope rules:
 When comparing source dates to statement `txn_date`:
 
 1. **Auto-`matched` tier** — only when the hit is within the strict window documented for that source below.
-2. **Review tier (relaxed window)** — if amount + source uniquely identify one candidate **outside** the auto-tier but still within the relaxed window, set `match_status = review` — **not** `unmatched`. Always populate `matched_ref_type`, `matched_ref_id`, `match_reason`, and `match_confidence`. Prefix `match_notes` with `⚠️ วันที่ไม่ตรงช่วงปกติ:` and explain the candidate (ref id, amount, source date, `txn_date`, days apart, why it is still plausible).
-3. **`unmatched`** — only when no plausible candidate exists after the relaxed window, or multiple candidates collide.
+2. **Near review (±1..±5 days)** — keep the legacy rule: if amount + source uniquely identify one candidate outside the auto-tier but within **`txn_date − 5 .. txn_date + 5`**, set `match_status = review` — **not** `unmatched`. Always populate `matched_ref_type`, `matched_ref_id`, `match_reason`, and `match_confidence`. Prefix `match_notes` with `⚠️ วันที่ไม่ตรงช่วงปกติ:` and explain the candidate (ref id, amount, source date, `txn_date`, days apart, why it is still plausible).
+3. **Extended review (±6..±14 days)** — search RVI out to **`txn_date − 14 .. txn_date + 14`**. Auto-link as `review` **only** when **all** of these hold:
+   - voucher not canceled (`CANCELED = 'N'`)
+   - `PAYAMT` exact to the satang (`ROUND(..., 2)` equal; no ±0.01 rounding in this tier)
+   - `VOUCNO` not already claimed by another statement row
+   - channel / shop evidence (statement description ↔ RVI `ACCTNAME`) narrows the set to **exactly one** candidate
+   - then set `matched_ref_type = rvmas`, `matched_ref_id = <VOUCNO>`, `match_status = review`, and state how many days apart so operators can confirm before promoting to `matched`
+   - if several vouchers remain possible, or the channel/shop evidence is unclear / conflicting → **do not pick** — leave `unmatched` (or `review` with no `matched_ref_id` only when documenting an ambiguous same-day collision). Never invent a winner.
+4. **`unmatched`** — when no plausible candidate exists after the ±14 window, or extended-window evidence is not unique.
 
-Default relaxed window for RVI on this account: auto same day; relaxed `review` **`txn_date − 5 .. txn_date + 5`**.
+Default windows for RVI on this account: auto **same day**; near `review` **`±5` days** (legacy); extended `review` **`±14` days** with channel evidence.
 
-Never auto-`matched` outside the strict auto-tier. Wider hits are always `review` with the warning prefix.
+Never auto-`matched` outside the strict auto-tier. Wider hits are always `review` with the warning prefix (and a real `matched_ref_id` when a unique voucher was chosen).
+
+Shared decision helper (unit-tested): `src/lib/bank/rvi-match-1139.ts`.
 
 ## Date parsing note (important)
 
@@ -62,19 +71,24 @@ This account’s inflows are almost entirely **`VOUCNO` starting with `RVI`** (o
 - Match **1:1** on `PAYAMT` ≈ statement `amount`
 - Auto-`matched`: parsed `VOUCDATE = txn_date` (same calendar day)
 - Amount compare: use `ROUND(..., 2)`; allow **±0.01** when the voucher is otherwise unique same-day (seen for TikTok / floating money, e.g. bank `56056.49` ↔ voucher `56056.50`)
-- Relaxed `review`: unique `PAYAMT` within **`txn_date − 5 .. txn_date + 5`** — populate matched refs + `⚠️ วันที่ไม่ตรงช่วงปกติ:` warning; do not leave `unmatched` when a plausible late/early settlement exists
-- If multiple vouchers collide on the same amount+day → `review`
+- Near `review` (±1..±5): unique `PAYAMT` within **`txn_date − 5 .. txn_date + 5`** — populate matched refs + `⚠️ วันที่ไม่ตรงช่วงปกติ:` warning (legacy rule unchanged); do not leave `unmatched` when a plausible late/early settlement exists in this band
+- Extended `review` (±6..±14): search the same sources out to **`txn_date − 14 .. txn_date + 14`**. Attach a real `VOUCNO` as `review` only when amount is exact to the satang, the voucher is unclaimed, and channel/shop evidence leaves **one** candidate. State days apart in `match_notes`. If still multi-candidate or channel unclear → leave `unmatched` (do not guess).
+- If multiple vouchers collide on the same amount+day → `review` (ambiguous)
+- Never claim the same `VOUCNO` on two statement rows
 
 | Kind | Meaning | `match_status` | `match_reason` (Thai) |
 |---|---|---|---|
 | `rvi_same_day` | Unique `PAYAMT` on `VOUCDATE = txn_date` | `matched` | `ใบสำคัญรับเงินออนไลน์ RVI (วันเดียวกัน)` |
 | `rvi_rounding` | Unique same-day hit within ±0.01 | `matched` | `ใบสำคัญรับเงินออนไลน์ RVI (ปัดเศษ)` |
-| `rvi_relaxed` | Unique hit within ±5d relaxed window | `review` | `ใบสำคัญรับเงินออนไลน์ RVI (วันไม่ตรง — รอตรวจ)` |
+| `rvi_near_review` | Unique hit within ±5d (legacy) | `review` | `ใบสำคัญรับเงินออนไลน์ RVI (วันไม่ตรง — รอตรวจ)` |
+| `rvi_extended_review` | Unique exact hit within 6–14d + channel evidence | `review` | `ใบสำคัญรับเงินออนไลน์ RVI (วันห่าง 6–14 วัน — รอตรวจ)` |
 | ambiguous | Multiple candidates | `review` | `ใบสำคัญรับเงินออนไลน์ RVI (กำกวม)` |
 
 `matched_ref_type = rvmas`  
 `matched_ref_id = <VOUCNO>`  
-Confidence: clear unique same-day ≥ **0.95**; ±0.01 rounding ≈ **0.90**; review ≤ **0.55**
+Confidence: clear unique same-day ≥ **0.95**; ±0.01 rounding ≈ **0.90**; near review ≤ **0.55**; extended review ≤ **0.50**
+
+UI: Bank Statement must show a clickable RVI voucher link for `review` rows that already have a real `matched_ref_id` (`statementVoucherNos` / `StatementBillLinks`).
 
 #### Channel hints (description → typical RVI `ACCTNAME`)
 
@@ -88,6 +102,12 @@ Use these only as supporting evidence in `match_notes` — amount + same-day uni
 | `004-1521670041…` or `024-6993647915…` | TikTok | `ICE TIKTOK SHOP` |
 
 July 2026 lesson: all 29 marketplace inflows had a unique RVI within ±5d, but operators only wrote channel labels (`Shopee` / `Lazada` / `TikTok`) with no `matched_ref_id`. Always attach `VOUCNO`. If RVI is missing today, leave `unmatched` (so the next run can rematch) — do not convert to `manual`-style channel-only notes.
+
+December 2026 lesson: some Shopee/Lazada settlements posted RVI **6–8 days** after bank credit (still within ±14). Example unique extended reviews (must not double-link):
+- `2026-12-08` Shopee `52,530.00` → `RVI6912-012` (`2026-12-14`, 6 days)
+- `2026-12-09` Lazada `5,449.16` → `RVI6912-015` (`2026-12-17`, 8 days)
+- `2026-12-09` Lazada `28,124.63` → `RVI6912-016` (`2026-12-17`, 8 days)
+- `2026-12-09` Lazada `37,862.93` → `RVI6912-017` (`2026-12-17`, 8 days)
 ### 2) Do **not** match individual TAD bills to deposits
 
 Source **not** used for this account’s bank lines: `curated_kcw.fact_sales_bills_all` with `BILLTYPE_STD = 'TAD'`.
@@ -170,6 +190,7 @@ Examples:
 - `จับคู่กับใบสำคัญรับเงินออนไลน์ RVI6905-003 จำนวน 1,079.00 บาท วันที่ 05/05/2026 (Shopee ICE AUTO PARTS — ตรงยอด 1 ต่อ 1 วันเดียวกัน)`
 - `จับคู่กับใบสำคัญรับเงินออนไลน์ RVI6905-006 จำนวน 59,822.56 บาท วันที่ 06/05/2026 (Lazada KC INDUSTRY)`
 - `จับคู่กับใบสำคัญรับเงินออนไลน์ RVI6905-018 จำนวน 56,056.50 บาท วันที่ 20/05/2026 (TikTok — ต่างจากยอดธนาคาร 0.01 บาท)`
+- `⚠️ วันที่ไม่ตรงช่วงปกติ: ห่าง 6 วัน — จับคู่กับใบสำคัญรับเงินออนไลน์ RVI6912-012 จำนวน 52,530.00 บาท วันที่ใบ 14/12/2026 (ธนาคาร 08/12/2026 · Shopee PNT TRACTOR) — รอเจ้าหน้าที่ยืนยันก่อนเป็น Matched`
 - `โอนภายในไปบัญชี 248-6-00618-4 จำนวน 120,000.00 บาท — ไม่ใช่ยอดขาย`
 - `ยอดเล็ก 11.57 บาท ไม่มีใบ RVI — น่าจะดอกเบี้ยเงินฝาก`
 

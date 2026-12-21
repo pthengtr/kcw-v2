@@ -93,6 +93,30 @@ describe("statement document links", () => {
     ).toEqual(["D-O-260800961"]);
   });
 
+  it("opens RVI voucher links on review rows with a real document number", () => {
+    expect(
+      statementVoucherNos({
+        match_status: "review",
+        matched_ref_type: "rvmas",
+        matched_ref_id: "RVI6912-012",
+      })
+    ).toEqual(["RVI6912-012"]);
+    expect(
+      statementVoucherNo({
+        match_status: "review",
+        matched_ref_type: "rvmas",
+        matched_ref_id: "RVI6912-015",
+      })
+    ).toBe("RVI6912-015");
+    expect(
+      statementVoucherNos({
+        match_status: "review",
+        matched_ref_type: "rvmas",
+        matched_ref_id: null,
+      })
+    ).toBeNull();
+  });
+
   it("opens an expense voucher and skips account aliases", () => {
     const receipt = "cd579d46-38b1-4665-9d62-b1763e6ae63e";
     expect(
