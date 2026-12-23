@@ -1095,6 +1095,91 @@ describe("external transfer (โอนนอกระบบ)", () => {
     expect(rollup.hourly[11].billed).toBe(250);
   });
 
+  it("counts a reversed cash payment once as the confirmed transfer", () => {
+    const cash = txn({
+      tiger_payment_id: 11148,
+      payment_no: "PA2612230016",
+      payment_type: "cash",
+      status: "success",
+      amount: 738,
+      total_pay: 2000,
+      change_amount: 1262,
+      tiger_created_at: "2026-12-23T09:10:07+07:00",
+      payload: {
+        payment: {
+          cashList: [{ value: 1000, amount: 2 }],
+          change: { cashList: [{ value: 1000, amount: 1 }, { value: 262, amount: 1 }] },
+        },
+      },
+    });
+    const rollup = rollupTigerPayDay({
+      date: "2026-12-23",
+      shopCode: "1",
+      transactions: [cash],
+      attempts: [
+        {
+          tiger_payment_id: 11148,
+          pos_bill_number: "TR6912-059",
+          submitted_by_name: "Nok Garage (KCW)",
+          amount: 738.3,
+        },
+      ],
+      externalTransferRows: [
+        {
+          id: "f00b9609f942411b9950",
+          pos_bill_number: "TR6912-059",
+          bill_amount: 738.3,
+          slip_amount: 738.3,
+          amount_match: true,
+          ai_status: "ok",
+          status: "recorded",
+          submitted_by_name: "M",
+          created_at: "2026-12-23T09:10:06+07:00",
+        },
+      ],
+      withdrawRows: [
+        {
+          tiger_transaction_id: 11964,
+          transaction_no: "TX2612230040",
+          amount: 738,
+          status: "success",
+          ref_no: "PA2612230016",
+          note: "ส่งเงินผิดบิลค่ะ",
+          submitted_by_name: "16002",
+          tiger_created_at: "2026-12-23T09:41:53+07:00",
+          payload: {
+            amount: 738,
+            dispenseAmount: 738,
+            dispense500: 1,
+            dispense100: 2,
+            dispense20: 1,
+            dispense5: 3,
+            dispense2: 1,
+            dispense1: 1,
+          },
+        },
+      ],
+    });
+
+    expect(rollup.billed).toBe(738.3);
+    expect(rollup.posBilled).toBe(738.3);
+    expect(rollup.cashIn).toBe(2000);
+    expect(rollup.changeOut).toBe(1262);
+    expect(rollup.withdrawOut).toBe(738);
+    expect(rollup.cashNet).toBe(0);
+    expect(rollup.settledNet).toBe(0);
+    expect(rollup.parts9ComparableNet).toBe(738.3);
+    expect(rollup.reversedCashCount).toBe(1);
+    expect(rollup.cashFloorRemainder).toBe(0);
+    expect(rollup.methodMix.find((row) => row.key === "cash")).toBeUndefined();
+    expect(rollup.methodMix.find((row) => row.key === "external_transfer")?.baht).toBe(738.3);
+    expect(rollup.denomOut["500"]).toBe(1);
+    expect(rollup.bills.some((bill) => bill.reversedByWithdraw)).toBe(true);
+    expect(rollup.bills.find((bill) => bill.paymentType === "withdraw")?.posBillNumber).toBe(
+      "TR6912-059"
+    );
+  });
+
   it("defaults to zero when no external transfers are passed", () => {
     const rollup = rollupTigerPayDay({
       date: "2026-12-02",

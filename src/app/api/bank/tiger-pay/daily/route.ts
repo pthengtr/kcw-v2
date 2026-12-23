@@ -19,6 +19,7 @@ import {
   getTigerPayExternalTransfersForWindow,
   getTigerPayTransactionsForWindow,
   getTigerPayVouchersForWindow,
+  getTigerPayWithdrawalsForWindow,
 } from "@/lib/bank/tiger-pay-queries";
 
 const QuerySchema = z.object({
@@ -62,6 +63,7 @@ export async function GET(req: Request) {
       vouchers,
       cloudQrRows,
       externalTransferRows,
+      withdrawRows,
       expenseCashReturns,
       hopper,
       dailyClose,
@@ -94,6 +96,14 @@ export async function GET(req: Request) {
           toIso: to,
         }).catch((error) => {
           console.error("tiger-pay daily external transfers", error);
+          return [];
+        }),
+        getTigerPayWithdrawalsForWindow(supabase, {
+          fromIso: from,
+          toIso: to,
+          shopCode: shop,
+        }).catch((error) => {
+          console.error("tiger-pay daily withdrawals", error);
           return [];
         }),
         getExpenseCashReturnsForWindow(supabase, {
@@ -133,6 +143,7 @@ export async function GET(req: Request) {
       vouchers,
       cloudQrRows,
       externalTransferRows,
+      withdrawRows,
       expenseCashRequests,
       expenseCashReturns,
     });
@@ -144,6 +155,7 @@ export async function GET(req: Request) {
       vouchers,
       cloudQrRows,
       externalTransferRows,
+      withdrawRows,
       expenseCashRequests,
       expenseCashReturns,
     });

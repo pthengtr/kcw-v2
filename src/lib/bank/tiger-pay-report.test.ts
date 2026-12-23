@@ -108,6 +108,7 @@ describe("Tiger Pay report formula", () => {
       rollup.cashIn +
         rollup.qrPromptpayIn -
         rollup.changeOut -
+        rollup.withdrawOut -
         rollup.voucherUsedAmount
     );
     expect(rollup.settledNetAfterExpense).toBe(
@@ -121,6 +122,7 @@ describe("Tiger Pay report formula", () => {
     const rows = tigerPayReportChartRows({
       cashIn: 37980,
       changeOut: 10011,
+      withdrawOut: 0,
       qrPromptpayIn: 31430,
       voucherUsedAmount: 770,
       expenseCashOutAmount: 500,
@@ -128,6 +130,7 @@ describe("Tiger Pay report formula", () => {
     expect(rows.map((row) => row.key)).toEqual([
       "cashIn",
       "changeOut",
+      "withdraw",
       "qr",
       "cn",
       "expense",
@@ -135,6 +138,7 @@ describe("Tiger Pay report formula", () => {
     expect(rows.map((row) => row.label)).toEqual([
       "เงินสดรับเข้า",
       "เงินถอนออก",
+      "ถอนเงินจากเครื่อง",
       "QR / PromptPay",
       "จ่ายคืนลูกค้า (CN)",
       "เบิกเงิน (แชทบอท)",
@@ -175,6 +179,7 @@ describe("Tiger Pay report page layout", () => {
       "QR / PromptPay",
       "โอนนอกระบบ",
       "เงินถอนออก",
+      "ถอนเงินจากเครื่อง",
       "จ่ายคืนลูกค้า (CN)",
       "เบิกเงิน (แชทบอท)",
       "คืนเงินเข้าตู้",
