@@ -39,6 +39,14 @@ export type TigerPayDailyBill = {
     returnShortCode: number | null;
     requestShortCode: number | null;
   };
+  /** Successful cash whose net amount a manager withdrawal returned. */
+  reversedByWithdraw?: boolean;
+  /** Set for paymentType "withdraw" (manager cash out of the hopper). */
+  withdraw?: {
+    transactionNo: string;
+    refNo: string | null;
+    note: string | null;
+  };
 };
 
 export type TigerPayDailyFloor = {
@@ -191,7 +199,11 @@ export type TigerPayDailyRollup = {
   flooredBills: TigerPayDailyFloor[];
   cashIn: number;
   changeOut: number;
-  /** cashIn − change − paid CN (POS-comparable; excludes chatbot expense). */
+  /** Manager withdrawals out of the hopper (not customer change). */
+  withdrawOut: number;
+  withdrawCount: number;
+  reversedCashCount: number;
+  /** cashIn − change − manager withdraw − paid CN (POS-comparable; excludes chatbot expense). */
   cashNet: number;
   qrPromptpayIn: number;
   /** cashIn + QR − change − paid CN (POS-comparable; excludes chatbot expense). */
@@ -427,6 +439,85 @@ function money(value: unknown): number {
   return n == null ? 0 : n;
 }
 
+const WITHDRAW_DENOMS: { value: number; dispense: string; requested: string }[] = [
+  { value: 1000, dispense: "dispense1000", requested: "banknote1000" },
+  { value: 500, dispense: "dispense500", requested: "banknote500" },
+  { value: 100, dispense: "dispense100", requested: "banknote100" },
+  { value: 50, dispense: "dispense50", requested: "banknote50" },
+  { value: 20, dispense: "dispense20", requested: "banknote20" },
+  { value: 10, dispense: "dispense10", requested: "coin10" },
+  { value: 5, dispense: "dispense5", requested: "coin5" },
+  { value: 2, dispense: "dispense2", requested: "coin2" },
+  { value: 1, dispense: "dispense1", requested: "coin1" },
+];
+
+function withdrawDenomPieces(
+  payload: Record<string, unknown> | null
+): { value: number; amount: number }[] {
+  if (!payload) return [];
+  const dispensed: { value: number; amount: number }[] = [];
+  const requested: { value: number; amount: number }[] = [];
+  let dispensedTotal = 0;
+  for (const denom of WITHDRAW_DENOMS) {
+    const outCount = asNumber(payload[denom.dispense]) ?? 0;
+    const reqCount = asNumber(payload[denom.requested]) ?? 0;
+    if (outCount > 0) {
+      dispensed.push({ value: denom.value, amount: outCount });
+      dispensedTotal += denom.value * outCount;
+    }
+    if (reqCount > 0) requested.push({ value: denom.value, amount: reqCount });
+  }
+  const amount = money(payload.dispenseAmount ?? payload.amount);
+  if (
+    dispensed.length > 0 &&
+    (amount <= 0 || Math.abs(dispensedTotal - amount) <= 0.01)
+  ) {
+    return dispensed;
+  }
+  return requested.length > 0 ? requested : dispensed;
+}
+
+function reversedCashPaymentNos(
+  transactions: TigerPayTransaction[],
+  withdrawals: TigerPayWithdrawRow[]
+): Set<string> {
+  const byNo = new Map(transactions.map((row) => [row.payment_no, row]));
+  const reversed = new Set<string>();
+  for (const withdraw of withdrawals) {
+    const ref = (withdraw.ref_no ?? "").trim();
+    const payment = byNo.get(ref);
+    if (!payment) continue;
+    if ((payment.status ?? "").trim().toLowerCase() !== "success") continue;
+    if ((payment.payment_type ?? "").trim().toLowerCase() !== "cash") continue;
+    if (Math.abs(money(withdraw.amount) - money(payment.amount)) > 0.009) continue;
+    reversed.add(ref);
+  }
+  return reversed;
+}
+
+function uncountedCashIn(
+  transactions: TigerPayTransaction[],
+  withdrawals: TigerPayWithdrawRow[]
+): number {
+  const byNo = new Map(transactions.map((row) => [row.payment_no, row]));
+  const seen = new Set<string>();
+  let total = 0;
+  for (const withdraw of withdrawals) {
+    const ref = (withdraw.ref_no ?? "").trim();
+    if (!ref || seen.has(ref)) continue;
+    const payment = byNo.get(ref);
+    if (!payment) continue;
+    if ((payment.status ?? "").trim().toLowerCase() === "success") continue;
+    if ((payment.payment_type ?? "").trim().toLowerCase() !== "cash") continue;
+    const inserted = money(payment.total_pay);
+    if (inserted <= 0) continue;
+    if (Math.abs(money(withdraw.amount) - inserted) > 0.009) continue;
+    seen.add(ref);
+    total = roundMoney(total + inserted);
+  }
+  return total;
+}
+
 function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
@@ -557,6 +648,18 @@ export type TigerPayCloudQrRow = {
   paid_at: string | null;
 };
 
+export type TigerPayWithdrawRow = {
+  tiger_transaction_id: number | null;
+  transaction_no: string | null;
+  amount: number | string | null;
+  status: string | null;
+  ref_no: string | null;
+  note: string | null;
+  submitted_by_name: string | null;
+  tiger_created_at: string | null;
+  payload?: unknown;
+};
+
 export type TigerPayExternalTransferRow = {
   id: string | null;
   pos_bill_number: string | null;
@@ -578,6 +681,7 @@ export function rollupTigerPayDay(input: {
   vouchers?: DailyVoucher[];
   cloudQrRows?: TigerPayCloudQrRow[];
   externalTransferRows?: TigerPayExternalTransferRow[];
+  withdrawRows?: TigerPayWithdrawRow[];
   expenseCashRequests?: DailyExpenseCashRequest[];
   expenseCashReturns?: DailyExpenseCashReturn[];
 }): TigerPayDailyRollup {
@@ -622,6 +726,13 @@ export function rollupTigerPayDay(input: {
   let cashFloorRemainder = 0;
   let cashIn = 0;
   let changeOut = 0;
+  let withdrawOut = 0;
+  let withdrawCount = 0;
+  const dayWithdrawals = (input.withdrawRows ?? []).filter((row) => {
+    if ((row.status ?? "").trim().toLowerCase() !== "success") return false;
+    return bizDayOf({ tiger_created_at: row.tiger_created_at ?? null }) === input.date;
+  });
+  const reversedPaymentNos = reversedCashPaymentNos(rows, dayWithdrawals);
   let qrPromptpayIn = 0;
   let cashSuccessCount = 0;
   let qrSuccessCount = 0;
@@ -648,6 +759,10 @@ export function rollupTigerPayDay(input: {
       status === "success" &&
       paymentType === "cash" &&
       (Boolean(returnRow) || isExpenseCashReturnAttempt(attempt ?? {}));
+    const reversedByWithdraw =
+      status === "success" &&
+      paymentType === "cash" &&
+      reversedPaymentNos.has(row.payment_no);
     const posAmount = attemptPosAmount(attempt);
     const payment = paymentObject(row.payload);
     const inserted = paymentCashList(payment);
@@ -662,7 +777,7 @@ export function rollupTigerPayDay(input: {
       pendingCount += 1;
     } else otherCount += 1;
 
-    if (status === "success") {
+    if (status === "success" && !reversedByWithdraw) {
       billed += amount;
       posBilled += posAmount ?? amount;
       if (paymentType === "cash" && posAmount != null && !isCashReturn) {
@@ -732,6 +847,17 @@ export function rollupTigerPayDay(input: {
         qrSuccessCount += 1;
         qrPromptpayIn += totalPay;
       }
+    } else if (reversedByWithdraw) {
+      // Cash entered and change left, then a manager withdrawal returned the net.
+      // Keep the machine movement; the sale is excluded from billed totals.
+      cashSuccessCount += 1;
+      cashIn += totalPay;
+      changeOut += changeAmount;
+      if (changeAmount > 0) changeBillCount += 1;
+      for (const piece of inserted) bump(denomIn, String(piece.value), piece.amount);
+      const gap = totalPay - listedIn;
+      if (gap > 0.009) unspecifiedIn += gap;
+      for (const piece of changePieces) bump(denomOut, String(piece.value), piece.amount);
     } else if (inserted.length > 0 || changePieces.length > 0 || changeAmount > 0) {
       exceptions.push({
         paymentNo: row.payment_no,
@@ -769,6 +895,7 @@ export function rollupTigerPayDay(input: {
       posBillNumber: attempt?.pos_bill_number ?? null,
       submittedByName: attempt?.submitted_by_name ?? null,
       at: row.tiger_created_at || row.last_received_at,
+      reversedByWithdraw: reversedByWithdraw || undefined,
       expenseCashReturn: isCashReturn
         ? {
             id: returnRow?.id ?? null,
@@ -818,6 +945,41 @@ export function rollupTigerPayDay(input: {
       posBillNumber: cloud.pos_bill_number ?? null,
       submittedByName: cloud.submitted_by_name ?? null,
       at,
+    });
+  }
+
+  cashIn = roundMoney(cashIn + uncountedCashIn(rows, dayWithdrawals));
+  for (const withdraw of dayWithdrawals) {
+    const amount = money(withdraw.amount);
+    withdrawCount += 1;
+    withdrawOut = roundMoney(withdrawOut + amount);
+    const payload = isRecord(withdraw.payload) ? withdraw.payload : null;
+    for (const piece of withdrawDenomPieces(payload)) {
+      bump(denomOut, String(piece.value), piece.amount);
+    }
+    const ref = (withdraw.ref_no ?? "").trim();
+    const matched = ref
+      ? rows.find((row) => row.payment_no === ref)
+      : undefined;
+    const attempt = matched ? attemptByPayment.get(matched.tiger_payment_id) : undefined;
+    bills.push({
+      tigerPaymentId: null,
+      paymentNo: withdraw.transaction_no,
+      paymentType: "withdraw",
+      status: "success",
+      amount,
+      posAmount: null,
+      cashFloorRemainder: 0,
+      totalPay: 0,
+      changeAmount: amount,
+      posBillNumber: attempt?.pos_bill_number ?? null,
+      submittedByName: withdraw.submitted_by_name ?? null,
+      at: withdraw.tiger_created_at,
+      withdraw: {
+        transactionNo: withdraw.transaction_no ?? "",
+        refNo: withdraw.ref_no,
+        note: withdraw.note,
+      },
     });
   }
 
@@ -963,7 +1125,7 @@ export function rollupTigerPayDay(input: {
   // Cash returns (EXR) stay in cashIn/settledNet (money did enter the box) but
   // are stripped in parts9ComparableNet so PARTS9 sales are not inflated.
   const billedNet = roundMoney(billed - voucherUsedAmount);
-  const cashNet = roundMoney(cashIn - changeOut - voucherUsedAmount);
+  const cashNet = roundMoney(cashIn - changeOut - withdrawOut - voucherUsedAmount);
   const settledNet = roundMoney(cashNet + qrPromptpayIn);
   const cashNetAfterExpense = roundMoney(cashNet - expenseCashOutAmount);
   const settledNetAfterExpense = roundMoney(settledNet - expenseCashOutAmount);
@@ -984,6 +1146,9 @@ export function rollupTigerPayDay(input: {
     flooredBills,
     cashIn,
     changeOut,
+    withdrawOut,
+    withdrawCount,
+    reversedCashCount: reversedPaymentNos.size,
     cashNet,
     qrPromptpayIn,
     settledNet,

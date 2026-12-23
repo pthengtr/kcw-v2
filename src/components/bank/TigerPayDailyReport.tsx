@@ -274,6 +274,14 @@ export default function TigerPayDailyReport({
           <FormulaCard
             tone="out"
             icon={<Wallet className="h-5 w-5" />}
+            title="ถอนเงินจากเครื่อง"
+            amount={today.withdrawOut}
+            count={today.withdrawCount}
+            hint="ผู้จัดการถอนออกจาก hopper — หักจากยอดสุทธิของเครื่อง"
+          />
+          <FormulaCard
+            tone="out"
+            icon={<Wallet className="h-5 w-5" />}
             title="คืนเงินเข้าตู้"
             amount={today.expenseCashReturnIn}
             count={today.expenseCashReturnCount}
@@ -434,8 +442,11 @@ export default function TigerPayDailyReport({
             </div>
             <p className="mt-1.5 text-xs text-emerald-800/80">
               รับเงินสด {formatReportBaht(today.cashIn, false)} − ถอน{" "}
-              {formatReportBaht(today.changeOut, false)} − จ่าย CN{" "}
-              {formatReportBaht(today.voucherUsedAmount, false)}
+              {formatReportBaht(today.changeOut, false)}
+              {today.withdrawOut > 0
+                ? ` − ถอนจากเครื่อง ${formatReportBaht(today.withdrawOut, false)}`
+                : ""}{" "}
+              − จ่าย CN {formatReportBaht(today.voucherUsedAmount, false)}
             </p>
             {today.expenseCashOutAmount > 0 ? (
               <p className="mt-1 text-xs text-amber-800/90">

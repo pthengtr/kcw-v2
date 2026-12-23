@@ -9,6 +9,7 @@ import {
   type TigerPayDailyClose,
   type TigerPayExternalTransferRow,
   type TigerPayKbankQrMonth,
+  type TigerPayWithdrawRow,
 } from "@/lib/bank/tiger-pay-daily";
 import { isNumericSearch } from "@/lib/bank/tiger-pay-format";
 import {
@@ -722,6 +723,26 @@ export async function getTigerPayKbankQrMonthSum(
     yearMonth: window.yearMonth,
     ...mergeKbankQrMonthPaid({ tigerRows, cloudRows }),
   };
+}
+
+export async function getTigerPayWithdrawalsForWindow(
+  supabase: SupabaseClient,
+  input: { fromIso: string; toIso: string; shopCode?: string }
+): Promise<TigerPayWithdrawRow[]> {
+  let query = tigerPay(supabase)
+    .from("cash_withdraw")
+    .select(
+      "tiger_transaction_id,transaction_no,amount,status,ref_no,note,submitted_by_name,tiger_created_at,payload"
+    )
+    .eq("status", "success")
+    .gte("tiger_created_at", input.fromIso)
+    .lt("tiger_created_at", input.toIso)
+    .order("tiger_created_at", { ascending: true })
+    .limit(1000);
+  if (input.shopCode) query = query.eq("shop_code", input.shopCode);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as unknown) as TigerPayWithdrawRow[];
 }
 
 export async function getTigerPayExternalTransfersForWindow(

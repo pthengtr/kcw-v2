@@ -222,6 +222,8 @@ export function formatPaymentType(value: string | null | undefined): string {
       return "Dynamic QR";
     case "external_transfer":
       return "โอนนอกระบบ";
+    case "withdraw":
+      return "ถอนเงินจากเครื่อง";
     default:
       return value ? humanizeToken(value) : "—";
   }

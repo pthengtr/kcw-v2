@@ -650,6 +650,19 @@ export default function TigerPayDailyStatus({
                       <td className="px-3 py-1.5">{bill.paymentNo}</td>
                       <td className="px-3 py-1.5">
                         {formatPaymentType(bill.paymentType)}
+                        {bill.reversedByWithdraw ? (
+                          <Badge
+                            variant="outline"
+                            className="ml-1 border-rose-200 bg-rose-50 text-rose-900"
+                          >
+                            ถอนคืนแล้ว
+                          </Badge>
+                        ) : null}
+                        {bill.withdraw?.note ? (
+                          <span className="ml-1 text-xs text-muted-foreground">
+                            {bill.withdraw.note}
+                          </span>
+                        ) : null}
                         {bill.expenseCashReturn ? (
                           <Badge
                             variant="outline"

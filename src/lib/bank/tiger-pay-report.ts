@@ -22,6 +22,11 @@ export const TIGER_PAY_REPORT_NOTES = [
     meaning: "เงินที่จ่ายออกให้ลูกค้าจากการทอน",
   },
   {
+    term: "ถอนเงินจากเครื่อง",
+    meaning:
+      "เงินที่ผู้จัดการถอนออกจาก hopper ถ้าอ้างอิงรายการเงินสดที่ยกเลิกการขาย ยอดบิลจะไม่นับเงินสดนั้นซ้ำ แต่เงินเข้าและเงินทอนยังอยู่ในยอดเครื่อง",
+  },
+  {
     term: "จ่ายคืนลูกค้า (CN)",
     meaning: "เงินที่จ่ายออกจากเครื่อง เพื่อคืนลูกค้า (ยกเลิก / คืนสินค้า)",
   },
@@ -77,7 +82,7 @@ export function formatReportBaht(value: number, precise = true): string {
 }
 
 export type TigerPayReportChartRow = {
-  key: "cashIn" | "changeOut" | "qr" | "cn" | "expense";
+  key: "cashIn" | "changeOut" | "withdraw" | "qr" | "cn" | "expense";
   label: string;
   value: number;
   fill: string;
@@ -88,6 +93,7 @@ export function tigerPayReportChartRows(
     TigerPayDailyRollup,
     | "cashIn"
     | "changeOut"
+    | "withdrawOut"
     | "qrPromptpayIn"
     | "voucherUsedAmount"
     | "expenseCashOutAmount"
@@ -105,6 +111,12 @@ export function tigerPayReportChartRows(
       label: "เงินถอนออก",
       value: today.changeOut,
       fill: "#fb7185",
+    },
+    {
+      key: "withdraw",
+      label: "ถอนเงินจากเครื่อง",
+      value: today.withdrawOut,
+      fill: "#e11d48",
     },
     {
       key: "qr",
