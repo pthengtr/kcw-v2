@@ -14,5 +14,8 @@ export function describeUploadFailure(error: string | null | undefined): string 
   if (text.includes(".upload file format")) {
     return "รับไฟล์แล้ว แต่เครื่อง HQ เปิดไฟล์ไม่สำเร็จ จึงยังไม่ขึ้นในรายงาน";
   }
+  if (text.includes("decimal.ConversionSyntax")) {
+    return "รับไฟล์แล้ว แต่เครื่อง HQ อ่านยอดในไฟล์ TikTok ไม่สำเร็จ จึงยังไม่ขึ้นในรายงาน";
+  }
   return text;
 }
