@@ -51,6 +51,7 @@ import {
 } from "@/lib/online-statements/list-query";
 import {
   describeUploadFailure,
+  uploadAlertsStillOpen,
   uploadStatusLabel,
 } from "@/lib/online-statements/upload-status";
 import { shopsForPlatform } from "@/lib/online-statements/workbook";
@@ -374,6 +375,7 @@ export default function OnlineStatementsPage({
     });
   }, [lines, billsByOrder, onlyUnmatched]);
 
+  const openUploads = useMemo(() => uploadAlertsStillOpen(uploads), [uploads]);
   const shopOptions = useMemo(() => shopsForPlatform(platform), [platform]);
   const thisMonth = useMemo(() => monthRange(bangkokCurrentMonthIso()), []);
   const prevMonth = useMemo(() => monthRange(previousMonthIso()), []);
@@ -512,27 +514,25 @@ export default function OnlineStatementsPage({
           {job.error_message ? ` · ${job.error_message}` : ""}
         </p>
       ) : null}
-      {uploads.some((item) => item.status !== "applied") ? (
+      {openUploads.length > 0 ? (
         <div className="rounded-lg border px-3 py-3 text-sm">
           <p className="font-medium">ไฟล์ที่อัปโหลดแล้วยังไม่ขึ้นในรายงาน</p>
           <ul className="mt-2 space-y-2">
-            {uploads
-              .filter((item) => item.status !== "applied")
-              .map((item) => {
-                const failure = describeUploadFailure(item.error_message);
-                return (
-                  <li key={item.id}>
-                    <span className="font-medium">
-                      {platformLabel(item.format)} {item.shop}
-                    </span>{" "}
-                    {item.original_filename} · {uploadStatusLabel(item.status)}
-                    {item.row_count != null ? ` · ${item.row_count} แถว` : ""}
-                    {failure ? (
-                      <span className="mt-0.5 block text-red-700">{failure}</span>
-                    ) : null}
-                  </li>
-                );
-              })}
+            {openUploads.map((item) => {
+              const failure = describeUploadFailure(item.error_message);
+              return (
+                <li key={item.id}>
+                  <span className="font-medium">
+                    {platformLabel(item.format)} {item.shop}
+                  </span>{" "}
+                  {item.original_filename} · {uploadStatusLabel(item.status)}
+                  {item.row_count != null ? ` · ${item.row_count} แถว` : ""}
+                  {failure ? (
+                    <span className="mt-0.5 block text-red-700">{failure}</span>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </div>
       ) : null}

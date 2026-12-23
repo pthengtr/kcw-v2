@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { describeUploadFailure, uploadStatusLabel } from "@/lib/online-statements/upload-status";
+import {
+  describeUploadFailure,
+  uploadAlertsStillOpen,
+  uploadStatusLabel,
+} from "@/lib/online-statements/upload-status";
 
 describe("online statement upload status", () => {
   it("labels the queue states in Thai", () => {
@@ -22,5 +26,40 @@ describe("online statement upload status", () => {
       "ไฟล์ไม่ใช่ Lazada Transaction Overview"
     );
     expect(describeUploadFailure(null)).toBeNull();
+  });
+
+  it("hides a failed upload after a later copy of the same file entered the report", () => {
+    const failed = {
+      format: "tiktok",
+      shop: "ICE",
+      original_filename: "ICE_week_07-13_ยอด_56075.xlsx",
+      status: "rejected",
+      created_at: "2026-12-18T05:42:02.263Z",
+    };
+    const applied = {
+      ...failed,
+      status: "applied",
+      created_at: "2026-12-21T09:56:15.884Z",
+    };
+    const otherFailure = {
+      format: "lazada",
+      shop: "LAZ1",
+      original_filename: "LAZ1_week_07-13.xlsx",
+      status: "rejected",
+      created_at: "2026-12-18T06:00:00.000Z",
+    };
+
+    expect(uploadAlertsStillOpen([applied, failed, otherFailure])).toEqual([otherFailure]);
+    expect(
+      uploadAlertsStillOpen(
+        [
+          {
+            ...failed,
+            created_at: "2026-12-22T01:00:00.000Z",
+          },
+        ],
+        [applied]
+      )
+    ).toHaveLength(1);
   });
 });
