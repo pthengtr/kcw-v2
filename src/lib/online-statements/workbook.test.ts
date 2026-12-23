@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 
-import { validateOnlineWorkbook } from "@/lib/online-statements/workbook";
+import { normalizeTiktokWorkbook, validateOnlineWorkbook } from "@/lib/online-statements/workbook";
 
 function book(sheets: Record<string, unknown[][]>): Uint8Array {
   const wb = XLSX.utils.book_new();
@@ -79,5 +79,36 @@ describe("online statement workbook format", () => {
       ],
     });
     expect(validateOnlineWorkbook(bad, "tiktok").ok).toBe(false);
+  });
+
+  it("accepts Thai TikTok withdrawal labels and rewrites them for the HQ reader", () => {
+    const thai = book({
+      รายละเอียดคำสั่งซื้อ: [
+        ["หมายเลขคำสั่งซื้อ/การปรับ", "ประเภทธุรกรรม", "ยอดการชำระเงินทั้งหมด"],
+        ["587822470512084366", "คำสั่งซื้อ", "0"],
+        ["587717549026870738", "คำสั่งซื้อ", "301.6"],
+      ],
+      บันทึกการถอน: [
+        ["ประเภทธุรกรรม", "ID อ้างอิง", "จำนวน", "สถานะ", "บัญชีธนาคาร"],
+        ["การชำระเงินตามคำสั่งซื้อ", "3870677040927246058", "8296.62", "ชำระเงินแล้ว", "/"],
+        ["จำนวนเงินที่ชำระ", "3862762139287848682", "-49428.18", "โอนสำเร็จแล้ว", "********1139"],
+      ],
+    });
+    expect(validateOnlineWorkbook(thai, "tiktok")).toEqual({ ok: true, rowCount: 3 });
+
+    const normalized = normalizeTiktokWorkbook(thai);
+    const wb = XLSX.read(normalized, { type: "array" });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets["บันทึกการถอน"], {
+      header: 1,
+      defval: null,
+      raw: true,
+    }) as unknown[][];
+    expect(rows[1]?.[0]).toBe("Earnings");
+    expect(rows[1]?.[3]).toBe("Transferred");
+    expect(rows[2]?.[0]).toBe("Withdrawal");
+    expect(rows[2]?.[2]).toBe("-49428.18");
+    expect(rows[2]?.[3]).toBe("Transferred");
+    expect(validateOnlineWorkbook(normalized, "tiktok")).toEqual({ ok: true, rowCount: 3 });
+    expect(normalizeTiktokWorkbook(normalized)).toBe(normalized);
   });
 });

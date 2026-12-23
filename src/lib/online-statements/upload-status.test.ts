@@ -15,6 +15,9 @@ describe("online statement upload status", () => {
         "openpyxl does not support .upload file format, please check you can open it with Excel first. Supported formats are: .xlsx,.xlsm,.xltx,.xltm"
       )
     ).toBe("รับไฟล์แล้ว แต่เครื่อง HQ เปิดไฟล์ไม่สำเร็จ จึงยังไม่ขึ้นในรายงาน");
+    expect(describeUploadFailure("[<class 'decimal.ConversionSyntax'>]")).toBe(
+      "รับไฟล์แล้ว แต่เครื่อง HQ อ่านยอดในไฟล์ TikTok ไม่สำเร็จ จึงยังไม่ขึ้นในรายงาน"
+    );
     expect(describeUploadFailure("ไฟล์ไม่ใช่ Lazada Transaction Overview")).toBe(
       "ไฟล์ไม่ใช่ Lazada Transaction Overview"
     );

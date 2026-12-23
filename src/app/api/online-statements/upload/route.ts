@@ -9,6 +9,7 @@ import {
 import {
   isOnlineStatementFormat,
   isShopForFormat,
+  normalizeTiktokWorkbook,
   ONLINE_STATEMENT_MAX_BYTES,
   validateOnlineWorkbook,
 } from "@/lib/online-statements/workbook";
@@ -58,10 +59,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: checked.error }, { status: 400 });
   }
 
+  let stored = bytes;
+  if (formatRaw === "tiktok") {
+    try {
+      stored = new Uint8Array(normalizeTiktokWorkbook(bytes));
+    } catch {
+      return NextResponse.json({ error: "เปิดไฟล์ Excel ไม่ได้" }, { status: 400 });
+    }
+  }
+
   const supabase = createAdminClient();
   const id = crypto.randomUUID();
   const storagePath = onlineStatementStoragePath(formatRaw, id, names.storageName);
-  const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, bytes, {
+  const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, stored, {
     contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     upsert: false,
   });
