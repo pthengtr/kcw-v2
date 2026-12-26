@@ -47,6 +47,7 @@ export default function ExpenseCashBatchLinkDialog({
   requests,
   clearanceById,
   onLinked,
+  onLinkFailed,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -58,6 +59,8 @@ export default function ExpenseCashBatchLinkDialog({
     accounting_status: string;
     clearance: ExpenseCashClearance | null;
   }>) => void;
+  /** Links may still have been saved (e.g. timeout) — reload ค้างเคลียร์. */
+  onLinkFailed: () => void;
 }) {
   const [billQuery, setBillQuery] = useState("");
   const [billOptions, setBillOptions] = useState<BillOption[]>([]);
@@ -84,7 +87,11 @@ export default function ExpenseCashBatchLinkDialog({
     setBillOptions([]);
     setSelectedBillId("");
     setError(null);
-    setAllocations(defaults);
+  }, [open]);
+
+  // Separate from the reset above so a balance reload keeps the error and bill.
+  useEffect(() => {
+    if (open) setAllocations(defaults);
   }, [defaults, open]);
 
   const allocationTotal = useMemo(
@@ -218,12 +225,16 @@ export default function ExpenseCashBatchLinkDialog({
       }
       if (!res.ok) {
         setError(json.error || "เชื่อมบิลเป็นชุดไม่สำเร็จ");
+        onLinkFailed();
         return;
       }
       onLinked(json.results ?? []);
       onOpenChange(false);
     } catch {
-      setError("เชื่อมบิลเป็นชุดไม่สำเร็จ");
+      setError(
+        "ไม่ได้รับผลการเชื่อมบิล — กรุณาตรวจสอบยอดค้างล่าสุดก่อนเชื่อมซ้ำ"
+      );
+      onLinkFailed();
     } finally {
       setActing(false);
     }

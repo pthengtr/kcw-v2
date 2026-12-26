@@ -4,13 +4,16 @@ import { z } from "zod";
 import { requireExpenseCashViewer } from "@/lib/expense/cash-request-api";
 import {
   computeExpenseCashClearance,
+  expenseCashRelinkError,
   formatExpenseCashOverClearDetails,
   loadExpenseCashClearanceMap,
   normalizeExpenseCashExpenseLink,
   projectExpenseCashAllocationExcess,
   roundExpenseCashMoney,
-  syncExpenseCashAccountingFromLinks,
+  syncExpenseCashAccountingForRequests,
 } from "@/lib/expense/cash-request-clearance";
+
+export const maxDuration = 60;
 
 const AllocationSchema = z.object({
   cash_request_id: z.string().uuid(),
@@ -175,14 +178,43 @@ export async function POST(req: Request) {
   }
 
   let clearanceMap;
+  let linkedToBill: Set<string>;
   try {
-    clearanceMap = await loadExpenseCashClearanceMap(auth.admin, requestIds);
+    const [map, existing] = await Promise.all([
+      loadExpenseCashClearanceMap(auth.admin, requestIds),
+      auth.admin
+        .from("expense_cash_expense_link")
+        .select("cash_request_id")
+        .in("cash_request_id", requestIds)
+        .eq(
+          kind === "general" ? "general_uuid" : "receipt_uuid",
+          (general_uuid ?? receipt_uuid)!
+        ),
+    ]);
+    if (existing.error) throw existing.error;
+    clearanceMap = map;
+    linkedToBill = new Set(
+      (existing.data ?? []).map((row) => String(row.cash_request_id))
+    );
   } catch (err) {
     console.error("expense cash batch clearance", err);
     return NextResponse.json(
       { error: "Unable to load clearance" },
       { status: 500 }
     );
+  }
+
+  const relinkError = expenseCashRelinkError(
+    rows.map((row) => ({
+      short_code: Number(row.short_code) || 0,
+      remaining:
+        clearanceMap.get(String(row.id))?.remaining ??
+        (Number(row.amount) || 0),
+      linked_to_bill: linkedToBill.has(String(row.id)),
+    }))
+  );
+  if (relinkError) {
+    return NextResponse.json({ error: relinkError }, { status: 409 });
   }
 
   // Compare allocation to ค้างเคลียร์ only — never rebuild/re-sum link rows.
@@ -282,23 +314,20 @@ export async function POST(req: Request) {
     );
   }
 
-  const results: Array<{
-    cash_request_id: string;
-    accounting_status: string;
-    clearance: ReturnType<typeof computeExpenseCashClearance> | null;
-  }> = [];
-
-  for (const id of requestIds) {
-    const synced = await syncExpenseCashAccountingFromLinks(auth.admin, id, {
-      userId: auth.userId,
-      userEmail: auth.userEmail,
-    });
-    results.push({
-      cash_request_id: id,
-      accounting_status: synced.accounting_status,
-      clearance: synced.clearance,
-    });
-  }
+  // The links are saved: a failed re-read must not be reported as a failed link.
+  // The client reloads the list either way.
+  const synced = await syncExpenseCashAccountingForRequests(
+    auth.admin,
+    requestIds,
+    { userId: auth.userId, userEmail: auth.userEmail }
+  ).catch((err) => {
+    console.error("expense cash batch link sync", err);
+    return null;
+  });
+  const results = [...(synced ?? [])].map(([cash_request_id, result]) => ({
+    cash_request_id,
+    ...result,
+  }));
 
   return NextResponse.json({
     links: (inserted ?? []).map((row) =>

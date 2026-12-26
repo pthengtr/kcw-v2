@@ -176,6 +176,13 @@ export default function ExpenseCashClearancePanel({
     setError(null);
   }
 
+  /** The link may still have been saved (e.g. timeout), so reload before showing why. */
+  async function showLinkFailure(message: string) {
+    setLinkOpen(false);
+    await load();
+    setError(message);
+  }
+
   async function createLink(allowOverClear = false) {
     if (!selectedBillId) {
       setError("กรุณาเลือกบิล");
@@ -219,7 +226,7 @@ export default function ExpenseCashClearancePanel({
         return;
       }
       if (!res.ok) {
-        setError(json.error || "เชื่อมบิลไม่สำเร็จ");
+        await showLinkFailure(json.error || "เชื่อมบิลไม่สำเร็จ");
         return;
       }
       setLinkOpen(false);
@@ -230,7 +237,9 @@ export default function ExpenseCashClearancePanel({
       });
       await load();
     } catch {
-      setError("เชื่อมบิลไม่สำเร็จ");
+      await showLinkFailure(
+        "ไม่ได้รับผลการเชื่อมบิล — กรุณาตรวจสอบยอดค้างล่าสุดก่อนเชื่อมซ้ำ"
+      );
     } finally {
       setActing(false);
     }
