@@ -439,9 +439,15 @@ export default function ExpenseCashRequestsPage({
         normalizeExpenseCashRequest(r)
       );
       setRows(next);
-      setClearanceById(
-        (json.clearanceById ?? {}) as Record<string, ClearanceSummary>
-      );
+      if (json.clearanceFailed) {
+        setError(
+          "โหลดยอดค้างเคลียร์ไม่สำเร็จ — ยอดที่แสดงอาจไม่ใช่ยอดล่าสุด กรุณารีเฟรช"
+        );
+      } else {
+        setClearanceById(
+          (json.clearanceById ?? {}) as Record<string, ClearanceSummary>
+        );
+      }
       setSelectedIds((prev) => {
         const ids = new Set(next.map((r) => r.id));
         return new Set([...prev].filter((id) => ids.has(id)));
@@ -666,20 +672,10 @@ export default function ExpenseCashRequestsPage({
     (r) => r.status === "pending" || r.status === "needs_info"
   ).length;
 
-  const detailProps = {
-    selected,
-    voucher,
-    detailLoading,
-    acting,
-    note,
-    setNote,
-    error,
-    canManage,
-    canUpdateAccounting,
-    onAct: (action: "approve" | "needs_info" | "reject" | "cancel" | "refresh") => {
-      void act(action);
-    },
-    onRequestPatched: (patch: {
+  // Must be stable: the detail panel reloads whenever this changes, and calling it
+  // re-renders this page, so an inline function refetches forever.
+  const onRequestPatched = useCallback(
+    (patch: {
       accounting_status?: ExpenseCashRequest["accounting_status"];
       clearance?: ExpenseCashClearance | null;
     }) => {
@@ -707,6 +703,23 @@ export default function ExpenseCashRequestsPage({
         }));
       }
     },
+    [selectedId]
+  );
+
+  const detailProps = {
+    selected,
+    voucher,
+    detailLoading,
+    acting,
+    note,
+    setNote,
+    error,
+    canManage,
+    canUpdateAccounting,
+    onAct: (action: "approve" | "needs_info" | "reject" | "cancel" | "refresh") => {
+      void act(action);
+    },
+    onRequestPatched,
   };
 
   return (
@@ -1019,7 +1032,9 @@ export default function ExpenseCashRequestsPage({
             });
             setSelectedIds(new Set());
             setBatchLinkKind(null);
+            void load();
           }}
+          onLinkFailed={() => void load()}
         />
       ) : null}
 

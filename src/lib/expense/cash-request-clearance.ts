@@ -160,6 +160,30 @@ export function projectExpenseCashAllocationExcess(
   );
 }
 
+/**
+ * Requests that must not be linked again, even with over-clear confirmed: already
+ * on this bill, or nothing left to clear. Usually a retry from a stale screen.
+ * Returns null when every request may be linked.
+ */
+export function expenseCashRelinkError(
+  items: Array<{
+    short_code: number;
+    remaining: number;
+    linked_to_bill: boolean;
+  }>
+): string | null {
+  const blocked = items.flatMap((item) => {
+    if (item.linked_to_bill) return [`#${item.short_code} เชื่อมกับบิลนี้อยู่แล้ว`];
+    if (!(roundExpenseCashMoney(item.remaining) > 0)) {
+      return [`#${item.short_code} เคลียร์ครบแล้ว`];
+    }
+    return [];
+  });
+  return blocked.length > 0
+    ? `${blocked.join(", ")} — ไม่ได้เชื่อมซ้ำ กรุณาตรวจสอบยอดล่าสุด`
+    : null;
+}
+
 export function expenseCashClearanceKindsLabel(
   kinds: ExpenseCashExpenseKind[]
 ): string | null {
@@ -178,35 +202,48 @@ export function desiredAccountingFromClearance(args: {
   return args.remaining <= 0 ? "recorded" : "pending";
 }
 
+/** Keeps `.in(...)` URLs short; ~400 UUIDs in one filter makes the fetch fail. */
+const CLEARANCE_ID_CHUNK = 100;
+
 export async function loadExpenseCashClearanceMap(
   admin: SupabaseClient,
   requestIds: string[]
 ): Promise<Map<string, ExpenseCashClearance>> {
-  const map = new Map<string, ExpenseCashClearance>();
   const unique = [...new Set(requestIds.filter(Boolean))];
-  if (unique.length === 0) return map;
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += CLEARANCE_ID_CHUNK) {
+    chunks.push(unique.slice(i, i + CLEARANCE_ID_CHUNK));
+  }
+  const maps = await Promise.all(
+    chunks.map((ids) => loadExpenseCashClearanceChunk(admin, ids))
+  );
+  return new Map(maps.flatMap((map) => [...map]));
+}
 
-  const { data: requests, error: reqError } = await admin
-    .from("expense_cash_request")
-    .select("id,amount")
-    .in("id", unique);
-  if (reqError) throw reqError;
+async function loadExpenseCashClearanceChunk(
+  admin: SupabaseClient,
+  ids: string[]
+): Promise<Map<string, ExpenseCashClearance>> {
+  const map = new Map<string, ExpenseCashClearance>();
 
-  const { data: returns, error: retError } = await admin
-    .from("expense_cash_return")
-    .select("source_request_id,amount,status")
-    .in("source_request_id", unique)
-    .eq("status", "returned");
-  if (retError) throw retError;
-
-  const { data: links, error: linkError } = await admin
-    .from("expense_cash_expense_link")
-    .select("cash_request_id,allocated_amount,expense_kind")
-    .in("cash_request_id", unique);
-  if (linkError) throw linkError;
+  const [requestsRes, returnsRes, linksRes] = await Promise.all([
+    admin.from("expense_cash_request").select("id,amount").in("id", ids),
+    admin
+      .from("expense_cash_return")
+      .select("source_request_id,amount,status")
+      .in("source_request_id", ids)
+      .eq("status", "returned"),
+    admin
+      .from("expense_cash_expense_link")
+      .select("cash_request_id,allocated_amount,expense_kind")
+      .in("cash_request_id", ids),
+  ]);
+  if (requestsRes.error) throw requestsRes.error;
+  if (returnsRes.error) throw returnsRes.error;
+  if (linksRes.error) throw linksRes.error;
 
   const returnedById = new Map<string, number>();
-  for (const row of returns ?? []) {
+  for (const row of returnsRes.data ?? []) {
     const id = String(row.source_request_id);
     returnedById.set(
       id,
@@ -218,7 +255,7 @@ export async function loadExpenseCashClearanceMap(
     string,
     Array<{ allocated_amount: number; expense_kind?: string | null }>
   >();
-  for (const row of links ?? []) {
+  for (const row of linksRes.data ?? []) {
     const id = String(row.cash_request_id);
     const list = linksById.get(id) ?? [];
     list.push({
@@ -228,7 +265,7 @@ export async function loadExpenseCashClearanceMap(
     linksById.set(id, list);
   }
 
-  for (const row of requests ?? []) {
+  for (const row of requestsRes.data ?? []) {
     const id = String(row.id);
     map.set(
       id,
@@ -244,65 +281,91 @@ export async function loadExpenseCashClearanceMap(
   return map;
 }
 
+export type ExpenseCashAccountingSync = {
+  accounting_status: ExpenseCashAccountingStatus;
+  clearance: ExpenseCashClearance | null;
+};
+
+/**
+ * Sync many requests with a fixed number of round trips. Looping one request at
+ * a time ran batch-link past the function time limit after the links were saved.
+ */
+export async function syncExpenseCashAccountingForRequests(
+  admin: SupabaseClient,
+  requestIds: string[],
+  actor?: { userId: string; userEmail: string }
+): Promise<Map<string, ExpenseCashAccountingSync>> {
+  const [{ data: requests, error }, clearanceMap] = await Promise.all([
+    admin
+      .from("expense_cash_request")
+      .select("id,amount,status,accounting_status")
+      .in("id", requestIds),
+    loadExpenseCashClearanceMap(admin, requestIds),
+  ]);
+  if (error) throw error;
+
+  const entries = await Promise.all(
+    (requests ?? []).map(
+      async (request): Promise<[string, ExpenseCashAccountingSync]> => {
+        const id = String(request.id);
+        const clearance =
+          clearanceMap.get(id) ??
+          computeExpenseCashClearance({
+            cash_request_id: id,
+            amount: Number(request.amount) || 0,
+          });
+
+        const current = (
+          request.accounting_status === "recorded" ||
+          request.accounting_status === "skipped"
+            ? request.accounting_status
+            : "pending"
+        ) as ExpenseCashAccountingStatus;
+
+        const desired = desiredAccountingFromClearance({
+          requestStatus: String(request.status),
+          currentAccounting: current,
+          remaining: clearance.remaining,
+        });
+
+        if (desired !== current) {
+          const patch: Record<string, unknown> = {
+            accounting_status: desired,
+            accounting_at: new Date().toISOString(),
+            accounting_by: actor?.userId ?? "system",
+            accounting_by_name: actor?.userEmail ?? "auto-clearance",
+          };
+          if (desired !== "skipped") {
+            patch.accounting_skip_reason = null;
+            patch.accounting_skip_note = null;
+          }
+          const { error: updateError } = await admin
+            .from("expense_cash_request")
+            .update(patch)
+            .eq("id", id);
+          if (updateError) throw updateError;
+        }
+
+        return [id, { accounting_status: desired, clearance }];
+      }
+    )
+  );
+  return new Map(entries);
+}
+
 export async function syncExpenseCashAccountingFromLinks(
   admin: SupabaseClient,
   requestId: string,
   actor?: { userId: string; userEmail: string }
-): Promise<{
-  accounting_status: ExpenseCashAccountingStatus;
-  clearance: ExpenseCashClearance | null;
-}> {
-  const { data: request, error } = await admin
-    .from("expense_cash_request")
-    .select("id,amount,status,accounting_status")
-    .eq("id", requestId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!request) {
-    return { accounting_status: "pending", clearance: null };
-  }
-
-  const clearanceMap = await loadExpenseCashClearanceMap(admin, [requestId]);
-  const clearance =
-    clearanceMap.get(requestId) ??
-    computeExpenseCashClearance({
-      cash_request_id: requestId,
-      amount: Number(request.amount) || 0,
-    });
-
-  const current = (
-    request.accounting_status === "recorded" ||
-    request.accounting_status === "skipped"
-      ? request.accounting_status
-      : "pending"
-  ) as ExpenseCashAccountingStatus;
-
-  const desired = desiredAccountingFromClearance({
-    requestStatus: String(request.status),
-    currentAccounting: current,
-    remaining: clearance.remaining,
-  });
-
-  if (desired !== current) {
-    const now = new Date().toISOString();
-    const patch: Record<string, unknown> = {
-      accounting_status: desired,
-      accounting_at: now,
-      accounting_by: actor?.userId ?? "system",
-      accounting_by_name: actor?.userEmail ?? "auto-clearance",
-    };
-    if (desired !== "skipped") {
-      patch.accounting_skip_reason = null;
-      patch.accounting_skip_note = null;
-    }
-    const { error: updateError } = await admin
-      .from("expense_cash_request")
-      .update(patch)
-      .eq("id", requestId);
-    if (updateError) throw updateError;
-  }
-
-  return { accounting_status: desired, clearance };
+): Promise<ExpenseCashAccountingSync> {
+  const synced = await syncExpenseCashAccountingForRequests(
+    admin,
+    [requestId],
+    actor
+  );
+  return (
+    synced.get(requestId) ?? { accounting_status: "pending", clearance: null }
+  );
 }
 
 /** Client helper: create a link after saving an expense bill. */

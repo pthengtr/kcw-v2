@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import {
   computeExpenseCashClearance,
   desiredAccountingFromClearance,
   expenseCashClearanceKindsLabel,
+  expenseCashRelinkError,
   formatExpenseCashOverClearDetails,
+  loadExpenseCashClearanceMap,
   projectExpenseCashAllocationExcess,
   roundExpenseCashMoney,
+  syncExpenseCashAccountingForRequests,
 } from "@/lib/expense/cash-request-clearance";
 
 describe("computeExpenseCashClearance", () => {
@@ -199,5 +204,104 @@ describe("formatExpenseCashOverClearDetails", () => {
   it("rounds money to satang", () => {
     expect(roundExpenseCashMoney(10.1 + 1e-12)).toBe(10.1);
     expect(roundExpenseCashMoney("400.00")).toBe(400);
+  });
+});
+
+describe("expenseCashRelinkError", () => {
+  it("allows requests that still have remaining", () => {
+    expect(
+      expenseCashRelinkError([
+        { short_code: 31, remaining: 176, linked_to_bill: false },
+      ])
+    ).toBeNull();
+  });
+
+  it("names requests already on the bill or already cleared", () => {
+    const error = expenseCashRelinkError([
+      { short_code: 31, remaining: 0, linked_to_bill: true },
+      { short_code: 15, remaining: 0, linked_to_bill: false },
+      { short_code: 90, remaining: 50, linked_to_bill: false },
+    ]);
+    expect(error).toContain("#31 เชื่อมกับบิลนี้อยู่แล้ว");
+    expect(error).toContain("#15 เคลียร์ครบแล้ว");
+    expect(error).not.toContain("#90");
+  });
+});
+
+type FakeRow = Record<string, unknown>;
+
+/** Minimal PostgREST stand-in: records reads and applies `.in()` filters. */
+function fakeAdmin(tables: Record<string, FakeRow[]>) {
+  const reads: Array<{ table: string; ids: number }> = [];
+  const updates: Array<{ id: unknown; patch: FakeRow }> = [];
+  const admin = {
+    from: (table: string) => ({
+      select: () => ({
+        in: (column: string, ids: string[]) => {
+          reads.push({ table, ids: ids.length });
+          const result = {
+            data: tables[table].filter((row) =>
+              ids.includes(String(row[column]))
+            ),
+            error: null,
+          };
+          return Object.assign(Promise.resolve(result), {
+            eq: () => Promise.resolve(result),
+          });
+        },
+      }),
+      update: (patch: FakeRow) => ({
+        eq: (_column: string, id: unknown) => {
+          updates.push({ id, patch });
+          return Promise.resolve({ error: null });
+        },
+      }),
+    }),
+  };
+  return { admin: admin as unknown as SupabaseClient, reads, updates };
+}
+
+describe("clearance loading", () => {
+  const ids = Array.from({ length: 250 }, (_, i) => `r${i}`);
+  const tables = {
+    expense_cash_request: ids.map((id) => ({
+      id,
+      amount: 176,
+      status: "paid",
+      accounting_status: id === "r1" ? "recorded" : "pending",
+    })),
+    expense_cash_return: [],
+    expense_cash_expense_link: ["r0", "r1", "r249"].map((id) => ({
+      cash_request_id: id,
+      allocated_amount: 176,
+      expense_kind: "company",
+    })),
+  };
+
+  it("splits long id lists so the list page cannot lose clearance", async () => {
+    const { admin, reads } = fakeAdmin(tables);
+    const map = await loadExpenseCashClearanceMap(admin, ids);
+    expect(map.size).toBe(250);
+    expect(map.get("r249")?.remaining).toBe(0);
+    expect(map.get("r2")?.remaining).toBe(176);
+    expect(Math.max(...reads.map((r) => r.ids))).toBeLessThanOrEqual(100);
+  });
+
+  it("syncs a batch with a fixed number of reads", async () => {
+    const { admin, reads, updates } = fakeAdmin(tables);
+    const synced = await syncExpenseCashAccountingForRequests(admin, [
+      "r0",
+      "r1",
+      "r2",
+      "r3",
+    ]);
+    expect(reads).toHaveLength(4);
+    expect(synced.get("r0")).toMatchObject({
+      accounting_status: "recorded",
+      clearance: { remaining: 0, over_cleared: false },
+    });
+    expect(synced.get("r2")?.accounting_status).toBe("pending");
+    // Only the row whose status is out of date is written.
+    expect(updates.map((u) => u.id)).toEqual(["r0"]);
   });
 });

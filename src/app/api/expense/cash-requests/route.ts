@@ -33,6 +33,7 @@ export async function GET() {
       over_cleared: boolean;
     }
   > = {};
+  let clearanceFailed = false;
 
   try {
     const map = await loadExpenseCashClearanceMap(
@@ -53,13 +54,15 @@ export async function GET() {
       ])
     );
   } catch (err) {
-    // Table may not be migrated yet; list still works without clearance.
+    // List still works, but the page must not pass off full amounts as ค้างเคลียร์.
+    clearanceFailed = true;
     console.error("expense cash clearance map", err);
   }
 
   return NextResponse.json({
     requests,
     clearanceById,
+    clearanceFailed,
     canManage: auth.isAdmin,
   });
 }

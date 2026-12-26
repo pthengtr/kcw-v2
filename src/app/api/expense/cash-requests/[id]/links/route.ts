@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireExpenseCashViewer } from "@/lib/expense/cash-request-api";
 import {
   computeExpenseCashClearance,
+  expenseCashRelinkError,
   formatExpenseCashMoney,
   normalizeExpenseCashExpenseLink,
   projectExpenseCashAllocationExcess,
@@ -11,6 +12,8 @@ import {
   syncExpenseCashAccountingFromLinks,
   type ExpenseCashExpenseLink,
 } from "@/lib/expense/cash-request-clearance";
+
+export const maxDuration = 60;
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -282,13 +285,38 @@ export async function POST(req: Request, context: RouteContext) {
     }
   }
 
-  const before = await syncExpenseCashAccountingFromLinks(auth.admin, id);
+  const [before, { data: existingLinks, error: existingError }] =
+    await Promise.all([
+      syncExpenseCashAccountingFromLinks(auth.admin, id),
+      auth.admin
+        .from("expense_cash_expense_link")
+        .select("id")
+        .eq("cash_request_id", id)
+        .eq(
+          kind === "general" ? "general_uuid" : "receipt_uuid",
+          (general_uuid ?? receipt_uuid)!
+        ),
+    ]);
+  if (existingError) {
+    console.error("expense cash link create existing", existingError);
+    return NextResponse.json({ error: "Unable to load links" }, { status: 500 });
+  }
   const current =
     before.clearance ??
     computeExpenseCashClearance({
       cash_request_id: id,
       amount: Number(request.amount) || 0,
     });
+  const relinkError = expenseCashRelinkError([
+    {
+      short_code: Number(request.short_code) || 0,
+      remaining: current.remaining,
+      linked_to_bill: (existingLinks ?? []).length > 0,
+    },
+  ]);
+  if (relinkError) {
+    return NextResponse.json({ error: relinkError }, { status: 409 });
+  }
   const excess = projectExpenseCashAllocationExcess(
     current.remaining,
     allocated_amount
@@ -354,9 +382,13 @@ export async function POST(req: Request, context: RouteContext) {
     );
   }
 
+  // The link is saved: a failed re-read must not be reported as a failed link.
   const synced = await syncExpenseCashAccountingFromLinks(auth.admin, id, {
     userId: auth.userId,
     userEmail: auth.userEmail,
+  }).catch((err) => {
+    console.error("expense cash link sync", err);
+    return null;
   });
 
   const link = normalizeExpenseCashExpenseLink({
@@ -368,7 +400,7 @@ export async function POST(req: Request, context: RouteContext) {
 
   return NextResponse.json({
     link,
-    clearance: synced.clearance ?? overCheck,
-    accounting_status: synced.accounting_status,
+    clearance: synced?.clearance ?? overCheck,
+    accounting_status: synced?.accounting_status,
   });
 }
