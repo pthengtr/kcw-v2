@@ -37,13 +37,16 @@ export type SupportTicket = {
   updated_at: string;
 };
 
+/** Columns the list needs — body, meta and history load only when opened. */
+export type SupportTicketListItem = Pick<
+  SupportTicket,
+  "id" | "title" | "status" | "kind" | "target_label" | "created_at"
+>;
+
 export type SupportTicketEvent = {
   id: number;
-  ticket_id: string;
   event_type: string;
-  actor_id: string | null;
   comment: string | null;
-  meta: Record<string, unknown>;
   created_at: string;
 };
 

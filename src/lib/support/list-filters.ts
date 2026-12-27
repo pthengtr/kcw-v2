@@ -1,6 +1,14 @@
 import type { SupportTicketStatus } from "./types";
 
-export type TicketListFilter = "open" | "running" | "waiting" | "done" | "all";
+export const TICKET_LIST_FILTER_VALUES = [
+  "open",
+  "running",
+  "waiting",
+  "done",
+  "all",
+] as const;
+
+export type TicketListFilter = (typeof TICKET_LIST_FILTER_VALUES)[number];
 
 export const TICKET_PAGE_SIZE = 10;
 
@@ -12,6 +20,14 @@ export const TICKET_LIST_FILTERS: { value: TicketListFilter; label: string }[] =
     { value: "done", label: "ปิดแล้ว" },
     { value: "all", label: "ทั้งหมด" },
   ];
+
+const ALL_STATUSES: SupportTicketStatus[] = [
+  "pending",
+  "running",
+  "waiting",
+  "done",
+  "failed",
+];
 
 /** Default list view: anything still in flight (not closed). */
 export function matchesTicketListFilter(
@@ -33,16 +49,34 @@ export function matchesTicketListFilter(
   }
 }
 
-export function filterSupportTickets<
-  T extends { status: SupportTicketStatus; title: string; created_at: string },
->(tickets: T[], filter: TicketListFilter, titleQuery: string): T[] {
-  const q = titleQuery.trim().toLowerCase();
-  return tickets
-    .filter((t) => matchesTicketListFilter(t.status, filter))
-    .filter((t) => (q ? t.title.toLowerCase().includes(q) : true))
-    .slice()
-    .sort(
-      (a, b) =>
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
+export function statusesForTicketFilter(
+  filter: TicketListFilter
+): SupportTicketStatus[] {
+  return ALL_STATUSES.filter((s) => matchesTicketListFilter(s, filter));
+}
+
+/**
+ * The default "open" view has no visible chip, so a search from it must cover
+ * closed tickets too — otherwise old requests look like they do not exist.
+ */
+export function effectiveTicketFilter(
+  filter: TicketListFilter,
+  titleQuery: string
+): TicketListFilter {
+  return filter === "open" && titleQuery.trim() ? "all" : filter;
+}
+
+/** Substring pattern for PostgREST ilike; user input never acts as a wildcard. */
+export function titleSearchPattern(titleQuery: string): string {
+  const escaped = titleQuery
+    .trim()
+    .replace(/[\\%_]/g, "\\$&")
+    // PostgREST rewrites "*" to "%" and has no escape for it; "_" (exactly one
+    // character) is the closest match.
+    .replace(/\*/g, "_");
+  return `%${escaped}%`;
+}
+
+export function ticketPageCount(total: number): number {
+  return Math.max(1, Math.ceil(total / TICKET_PAGE_SIZE));
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LifeBuoy, Loader2, RefreshCw } from "lucide-react";
 
 import CommonImageDropzone from "@/components/common/CommonImageDropzone";
@@ -28,20 +28,28 @@ import {
 } from "@/lib/support/catalog";
 import {
   TICKET_LIST_FILTERS,
-  TICKET_PAGE_SIZE,
-  filterSupportTickets,
+  effectiveTicketFilter,
+  ticketPageCount,
   type TicketListFilter,
 } from "@/lib/support/list-filters";
+import type { TicketListResult } from "@/lib/support/list-query";
+import {
+  mergeTicketPoll,
+  ticketPollParams,
+  type SupportTicketDetail,
+  type SupportTicketPoll,
+} from "@/lib/support/ticket-detail";
 import {
   SUPPORT_BUCKET,
   SUPPORT_KIND_LABEL,
   SUPPORT_STATUS_LABEL,
-  type SupportTicket,
-  type SupportTicketEvent,
   type SupportTicketKind,
   type SupportTicketStatus,
 } from "@/lib/support/types";
 import { cn } from "@/lib/utils";
+
+const POLL_INTERVAL_MS = 8000;
+const SEARCH_DEBOUNCE_MS = 300;
 
 function statusBadgeClass(status: SupportTicketStatus) {
   switch (status) {
@@ -70,12 +78,13 @@ function groupTargets(targets: SupportTarget[]) {
 
 export function SupportPage() {
   const groups = useMemo(() => groupTargets(SUPPORT_TARGETS), []);
-  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [list, setList] = useState<TicketListResult | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{
-    ticket: SupportTicket;
-    events: SupportTicketEvent[];
-  } | null>(null);
+  const [detail, setDetail] = useState<SupportTicketDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [pollFailed, setPollFailed] = useState(false);
+  const detailRef = useRef<SupportTicketDetail | null>(null);
+  const openTicketIdRef = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +98,9 @@ export function SupportPage() {
   const [verifyComment, setVerifyComment] = useState("");
   const [listFilter, setListFilter] = useState<TicketListFilter>("open");
   const [titleQuery, setTitleQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [listPage, setListPage] = useState(1);
+  const [listReloadKey, setListReloadKey] = useState(0);
 
   const isDataQuery = kind === "data_query";
 
@@ -99,29 +110,23 @@ export function SupportPage() {
     return getSupportTarget(parsed.source, parsed.id) ?? null;
   }, [targetKey]);
 
-  const filteredTickets = useMemo(
-    () => filterSupportTickets(tickets, listFilter, titleQuery),
-    [tickets, listFilter, titleQuery]
-  );
+  const activeFilter = effectiveTicketFilter(listFilter, searchQuery);
+  const listPageCount = ticketPageCount(list?.total ?? 0);
 
-  const listPageCount = Math.max(
-    1,
-    Math.ceil(filteredTickets.length / TICKET_PAGE_SIZE)
-  );
-
-  const pagedTickets = useMemo(() => {
-    const page = Math.min(listPage, listPageCount);
-    const start = (page - 1) * TICKET_PAGE_SIZE;
-    return filteredTickets.slice(start, start + TICKET_PAGE_SIZE);
-  }, [filteredTickets, listPage, listPageCount]);
+  const reloadList = useCallback(() => setListReloadKey((k) => k + 1), []);
 
   useEffect(() => {
-    setListPage(1);
-  }, [listFilter, titleQuery]);
+    if (titleQuery.trim() === searchQuery) return;
+    const t = setTimeout(() => {
+      setSearchQuery(titleQuery.trim());
+      setListPage(1);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [titleQuery, searchQuery]);
 
   useEffect(() => {
-    if (listPage > listPageCount) setListPage(listPageCount);
-  }, [listPage, listPageCount]);
+    detailRef.current = detail;
+  }, [detail]);
 
   useEffect(() => {
     // Keep target in sync with kind: data_query ↔ hq-data only.
@@ -136,48 +141,110 @@ export function SupportPage() {
     }
   }, [isDataQuery, selectedTarget]);
 
-  const loadTickets = useCallback(async () => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      status: activeFilter,
+      q: searchQuery,
+      page: String(listPage),
+    });
     setLoading(true);
     setError(null);
-    try {
-      const res = await fetch("/api/support", { cache: "no-store" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "โหลดรายการไม่สำเร็จ");
-      setTickets(json.tickets ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    void (async () => {
+      try {
+        const res = await fetch(`/api/support?${params}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || "โหลดรายการไม่สำเร็จ");
+        const result = json as TicketListResult;
+        setList(result);
+        // The server falls back to the last page when the list has shrunk.
+        setListPage(result.page);
+        setLoading(false);
+      } catch (err) {
+        // Superseded by a newer filter / search / page request.
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [activeFilter, searchQuery, listPage, listReloadKey]);
 
   const loadDetail = useCallback(async (id: string) => {
+    openTicketIdRef.current = id;
+    setSelectedId(id);
+    setDetail((prev) => (prev?.ticket.id === id ? prev : null));
+    setDetailLoading(true);
+    setPollFailed(false);
     setError(null);
     try {
-      const res = await fetch(`/api/support/${id}`);
+      const res = await fetch(`/api/support/${id}`, { cache: "no-store" });
       const json = await res.json();
+      if (openTicketIdRef.current !== id) return;
       if (!res.ok) throw new Error(json.error || "โหลดรายละเอียดไม่สำเร็จ");
       setDetail({ ticket: json.ticket, events: json.events ?? [] });
-      setSelectedId(id);
     } catch (err) {
+      if (openTicketIdRef.current !== id) return;
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (openTicketIdRef.current === id) setDetailLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    void loadTickets();
-  }, [loadTickets]);
+  const openTicketId = detail?.ticket.id;
+  const openTicketStatus = detail?.ticket.status;
 
+  // While the agent works, ask only for what changed on the open ticket; the
+  // list reloads once, when that ticket's status moves.
   useEffect(() => {
-    if (!selectedId) return;
-    if (detail?.ticket.status === "pending" || detail?.ticket.status === "running") {
-      const t = setInterval(() => {
-        void loadDetail(selectedId);
-        void loadTickets();
-      }, 8000);
-      return () => clearInterval(t);
-    }
-  }, [selectedId, detail?.ticket.status, loadDetail, loadTickets]);
+    if (!openTicketId) return;
+    if (openTicketStatus !== "pending" && openTicketStatus !== "running") return;
+
+    const controller = new AbortController();
+    let inFlight = false;
+    const poll = async () => {
+      const base = detailRef.current;
+      if (inFlight || document.hidden || base?.ticket.id !== openTicketId) return;
+      inFlight = true;
+      try {
+        const res = await fetch(
+          `/api/support/${openTicketId}?${ticketPollParams(base)}`,
+          { cache: "no-store", signal: controller.signal }
+        );
+        if (!res.ok) throw new Error(`poll ${res.status}`);
+        const changes = (await res.json()) as SupportTicketPoll;
+        if (controller.signal.aborted) return;
+        setPollFailed(false);
+        setDetail((prev) =>
+          prev?.ticket.id === openTicketId
+            ? mergeTicketPoll(prev, changes)
+            : prev
+        );
+        if (changes.ticket && changes.ticket.status !== openTicketStatus) {
+          reloadList();
+          // Polling may stop here, so make sure the final events are complete.
+          void loadDetail(openTicketId);
+        }
+      } catch {
+        if (!controller.signal.aborted) setPollFailed(true);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const t = setInterval(() => void poll(), POLL_INTERVAL_MS);
+    // Catch up right away when the user comes back to a hidden tab.
+    const onVisible = () => void poll();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+      controller.abort();
+    };
+  }, [openTicketId, openTicketStatus, reloadList, loadDetail]);
 
   async function submitTicket() {
     if (!selectedTarget) {
@@ -211,7 +278,8 @@ export function SupportPage() {
       setAttachmentPaths([]);
       setDraftId(crypto.randomUUID());
       setTargetKey("");
-      await loadTickets();
+      setListPage(1);
+      reloadList();
       await loadDetail(json.ticket.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -240,7 +308,7 @@ export function SupportPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "อัปเดตไม่สำเร็จ");
       setVerifyComment("");
-      await loadTickets();
+      reloadList();
       await loadDetail(selectedId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -267,7 +335,7 @@ export function SupportPage() {
           variant="outline"
           size="sm"
           onClick={() => {
-            void loadTickets();
+            reloadList();
             if (selectedId) void loadDetail(selectedId);
           }}
         >
@@ -496,13 +564,14 @@ export function SupportPage() {
                       size="sm"
                       variant={listFilter === f.value ? "default" : "outline"}
                       className="h-7 px-2.5 text-xs"
-                      onClick={() =>
+                      onClick={() => {
                         // No "ยังไม่ปิด" chip — click active filter again to
                         // return to default open (non-closed) list.
                         setListFilter(
                           listFilter === f.value ? "open" : f.value
-                        )
-                      }
+                        );
+                        setListPage(1);
+                      }}
                     >
                       {f.label}
                     </Button>
@@ -513,20 +582,37 @@ export function SupportPage() {
                   onChange={(e) => setTitleQuery(e.target.value)}
                   placeholder="ค้นหาจากหัวข้อคำขอ"
                   className="h-8 text-sm"
+                  maxLength={200}
                   aria-label="ค้นหาจากหัวข้อคำขอ"
                 />
               </div>
 
-              {loading ? (
-                <p className="text-sm text-slate-500">กำลังโหลด…</p>
-              ) : tickets.length === 0 ? (
-                <p className="text-sm text-slate-500">ยังไม่มีคำขอ</p>
-              ) : filteredTickets.length === 0 ? (
-                <p className="text-sm text-slate-500">ไม่พบคำขอตามตัวกรอง</p>
+              {!list ? (
+                <p className="text-sm text-slate-500">
+                  {loading ? "กำลังโหลด…" : "โหลดรายการไม่สำเร็จ"}
+                </p>
+              ) : list.tickets.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  {loading
+                    ? "กำลังโหลด…"
+                    : searchQuery
+                      ? "ไม่พบคำขอที่ค้นหา"
+                      : activeFilter === "open"
+                        ? "ไม่มีคำขอที่ยังไม่ปิด"
+                        : activeFilter === "all"
+                          ? "ยังไม่มีคำขอ"
+                          : "ไม่พบคำขอตามตัวกรอง"}
+                </p>
               ) : (
                 <>
-                  <div className="flex flex-col gap-0.5">
-                    {pagedTickets.map((t) => (
+                  <div
+                    className={cn(
+                      "flex flex-col gap-0.5 transition-opacity",
+                      loading && "opacity-60"
+                    )}
+                    aria-busy={loading}
+                  >
+                    {list.tickets.map((t) => (
                       <button
                         key={t.id}
                         type="button"
@@ -560,12 +646,11 @@ export function SupportPage() {
                       </button>
                     ))}
                   </div>
-                  {filteredTickets.length > TICKET_PAGE_SIZE ? (
+                  {listPageCount > 1 ? (
                     <div className="flex items-center justify-between gap-2 pt-0.5 text-xs text-slate-600">
                       <span>
-                        หน้า {Math.min(listPage, listPageCount)} /{" "}
-                        {listPageCount} ·{" "}
-                        {filteredTickets.length.toLocaleString("th-TH")} รายการ
+                        หน้า {list.page} / {listPageCount} ·{" "}
+                        {list.total.toLocaleString("th-TH")} รายการ
                       </span>
                       <div className="flex gap-1.5">
                         <Button
@@ -573,10 +658,8 @@ export function SupportPage() {
                           size="sm"
                           variant="outline"
                           className="h-7 px-2 text-xs"
-                          disabled={listPage <= 1}
-                          onClick={() =>
-                            setListPage((p) => Math.max(1, p - 1))
-                          }
+                          disabled={list.page <= 1}
+                          onClick={() => setListPage(list.page - 1)}
                         >
                           ก่อนหน้า
                         </Button>
@@ -585,10 +668,8 @@ export function SupportPage() {
                           size="sm"
                           variant="outline"
                           className="h-7 px-2 text-xs"
-                          disabled={listPage >= listPageCount}
-                          onClick={() =>
-                            setListPage((p) => Math.min(listPageCount, p + 1))
-                          }
+                          disabled={list.page >= listPageCount}
+                          onClick={() => setListPage(list.page + 1)}
                         >
                           ถัดไป
                         </Button>
@@ -596,7 +677,7 @@ export function SupportPage() {
                     </div>
                   ) : (
                     <p className="text-[11px] text-slate-500">
-                      {filteredTickets.length.toLocaleString("th-TH")} รายการ
+                      {list.total.toLocaleString("th-TH")} รายการ
                     </p>
                   )}
                 </>
@@ -611,7 +692,11 @@ export function SupportPage() {
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             {!detail ? (
-              <p className="text-sm text-slate-500">เลือกคำขอจากรายการเพื่อดูสถานะ</p>
+              <p className="text-sm text-slate-500">
+                {detailLoading
+                  ? "กำลังโหลดรายละเอียด…"
+                  : "เลือกคำขอจากรายการเพื่อดูสถานะ"}
+              </p>
             ) : (
               <>
                 <div className="space-y-1">
@@ -635,6 +720,11 @@ export function SupportPage() {
                     {SUPPORT_KIND_LABEL[detail.ticket.kind] ??
                       detail.ticket.kind}
                   </p>
+                  {pollFailed ? (
+                    <p className="text-xs text-amber-700">
+                      อัปเดตสถานะอัตโนมัติไม่สำเร็จ กำลังลองใหม่…
+                    </p>
+                  ) : null}
                   {detail.ticket.pr_url ? (
                     <a
                       href={detail.ticket.pr_url}

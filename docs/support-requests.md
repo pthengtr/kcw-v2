@@ -26,6 +26,13 @@ Staff open `/support` in kcw-v2 and choose a **kind**:
 3. Agent stdout is stored as `support_ticket_events.event_type = answered`.
 4. Status → `waiting` for the requester to close or reopen.
 
+## List and detail loading
+
+- `GET /api/support?status=&q=&page=` filters, searches titles and pages (10 rows) in the database and returns `{ tickets, total, page }` with list columns only. `status`: `open` (default, everything not closed) / `running` / `waiting` / `done` / `all`.
+- Searching with no status chip selected covers closed tickets too; with a chip selected it stays inside that status.
+- `GET /api/support/{id}` returns the ticket and its events, only when a ticket is opened.
+- While an open ticket is `pending` / `running` the page polls `GET /api/support/{id}?since={updated_at}&afterEvent={last event id}` every 8s, which returns only what changed. The list reloads only when that ticket's status changes. Polling pauses in hidden tabs.
+
 ## Worker (HQ only)
 
 ```bash
