@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ROLE_EXTERNAL } from "@/lib/auth/rbac-pages";
-import { getMyPageAccess } from "@/lib/auth/page-access";
 import {
   getSupportTarget,
   targetMetaSnapshot,
 } from "@/lib/support/catalog";
-import { createClient } from "@/lib/supabase/server";
+import { TICKET_LIST_FILTER_VALUES } from "@/lib/support/list-filters";
+import { fetchTicketPage } from "@/lib/support/list-query";
+import { requireStaffUser } from "@/lib/support/require-staff";
 
 const CreateSchema = z.object({
   id: z.string().uuid().optional(),
@@ -19,48 +19,40 @@ const CreateSchema = z.object({
   attachmentPaths: z.array(z.string().min(1)).max(10).default([]),
 });
 
-async function requireStaffUser() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user?.id) {
-    return { ok: false as const, status: 401, message: "Unauthorized" };
-  }
-  const access = await getMyPageAccess();
-  if (access.roleKeys.length === 0) {
-    return { ok: false as const, status: 403, message: "No role" };
-  }
-  if (
-    access.roleKeys.includes(ROLE_EXTERNAL) &&
-    !access.roleKeys.includes("admin")
-  ) {
-    return { ok: false as const, status: 403, message: "External users cannot open support" };
-  }
-  return { ok: true as const, supabase, userId: user.id };
-}
+const ListSchema = z.object({
+  status: z.enum(TICKET_LIST_FILTER_VALUES).default("open"),
+  q: z.string().trim().max(200).default(""),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+});
 
-export async function GET() {
+export async function GET(req: Request) {
   const auth = await requireStaffUser();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
 
-  // "คำขอของฉัน" — always the caller's tickets (admins otherwise see everyone via RLS).
-  const { data, error } = await auth.supabase
-    .from("support_tickets")
-    .select("*")
-    .eq("created_by", auth.userId)
-    .order("created_at", { ascending: false })
-    .limit(100);
+  const parsed = ListSchema.safeParse(
+    Object.fromEntries(new URL(req.url).searchParams)
+  );
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid query", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
 
-  if (error) {
+  try {
+    const result = await fetchTicketPage(auth.supabase, {
+      userId: auth.userId,
+      filter: parsed.data.status,
+      titleQuery: parsed.data.q,
+      page: parsed.data.page,
+    });
+    return NextResponse.json(result);
+  } catch (error) {
     console.error("support list", error);
     return NextResponse.json({ error: "Unable to list tickets" }, { status: 500 });
   }
-
-  return NextResponse.json({ tickets: data ?? [] });
 }
 
 export async function POST(req: Request) {

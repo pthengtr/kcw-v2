@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   TICKET_LIST_FILTERS,
   TICKET_PAGE_SIZE,
-  filterSupportTickets,
+  effectiveTicketFilter,
   matchesTicketListFilter,
+  statusesForTicketFilter,
+  ticketPageCount,
+  titleSearchPattern,
 } from "./list-filters";
 import type { SupportTicketStatus } from "./types";
 
@@ -56,45 +59,46 @@ describe("matchesTicketListFilter", () => {
   });
 });
 
-describe("filterSupportTickets", () => {
-  const tickets = [
-    {
-      id: "1",
-      status: "done" as const,
-      title: "ปิดแล้ว A",
-      created_at: "2026-01-01T10:00:00Z",
-    },
-    {
-      id: "2",
-      status: "waiting" as const,
-      title: "รอตรวจ B",
-      created_at: "2026-01-03T10:00:00Z",
-    },
-    {
-      id: "3",
-      status: "running" as const,
-      title: "กำลังทำ C",
-      created_at: "2026-01-02T10:00:00Z",
-    },
-    {
-      id: "4",
-      status: "pending" as const,
-      title: "หัวข้อพิเศษ D",
-      created_at: "2026-01-04T10:00:00Z",
-    },
-  ];
+describe("statusesForTicketFilter", () => {
+  it("lists the statuses the server query should match", () => {
+    expect(statusesForTicketFilter("open")).toEqual([
+      "pending",
+      "running",
+      "waiting",
+      "failed",
+    ]);
+    expect(statusesForTicketFilter("running")).toEqual(["pending", "running"]);
+    expect(statusesForTicketFilter("all")).toHaveLength(5);
+  });
+});
 
-  it("filters by title and sorts newest first", () => {
-    const result = filterSupportTickets(tickets, "all", "พิเศษ");
-    expect(result.map((t) => t.id)).toEqual(["4"]);
+describe("effectiveTicketFilter", () => {
+  it("searches closed tickets too when no chip is active", () => {
+    expect(effectiveTicketFilter("open", "สต็อก")).toBe("all");
+    expect(effectiveTicketFilter("open", "  ")).toBe("open");
   });
 
-  it("keeps open tickets newest-first for the default filter", () => {
-    const result = filterSupportTickets(tickets, "open", "");
-    expect(result.map((t) => t.id)).toEqual(["4", "2", "3"]);
+  it("keeps a chip the user picked while searching", () => {
+    expect(effectiveTicketFilter("waiting", "สต็อก")).toBe("waiting");
+  });
+});
+
+describe("titleSearchPattern", () => {
+  it("wraps the trimmed query as a substring match", () => {
+    expect(titleSearchPattern("  สต็อก ")).toBe("%สต็อก%");
   });
 
-  it("exposes page size of 10", () => {
+  it("escapes LIKE wildcards", () => {
+    expect(titleSearchPattern("50%_a\\b")).toBe("%50\\%\\_a\\\\b%");
+    expect(titleSearchPattern("a*b")).toBe("%a_b%");
+  });
+});
+
+describe("ticketPageCount", () => {
+  it("pages by 10 and never drops below one page", () => {
     expect(TICKET_PAGE_SIZE).toBe(10);
+    expect(ticketPageCount(0)).toBe(1);
+    expect(ticketPageCount(10)).toBe(1);
+    expect(ticketPageCount(345)).toBe(35);
   });
 });

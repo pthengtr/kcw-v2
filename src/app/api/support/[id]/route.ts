@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ROLE_EXTERNAL } from "@/lib/auth/rbac-pages";
-import { getMyPageAccess } from "@/lib/auth/page-access";
-import { createClient } from "@/lib/supabase/server";
+import { requireStaffUser } from "@/lib/support/require-staff";
 
 const ActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -20,60 +18,59 @@ const ActionSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
-async function requireStaffUser() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user?.id) {
-    return { ok: false as const, status: 401, message: "Unauthorized" };
-  }
-  const access = await getMyPageAccess();
-  if (access.roleKeys.length === 0) {
-    return { ok: false as const, status: 403, message: "No role" };
-  }
-  if (
-    access.roleKeys.includes(ROLE_EXTERNAL) &&
-    !access.roleKeys.includes("admin")
-  ) {
-    return {
-      ok: false as const,
-      status: 403,
-      message: "External users cannot open support",
-    };
-  }
-  return { ok: true as const, supabase, userId: user.id };
-}
+const EVENT_COLUMNS = "id,event_type,comment,created_at";
+
+/** Set while the client polls a ticket it already has: return only changes. */
+const PollSchema = z.object({
+  since: z.string().datetime({ offset: true }),
+  afterEvent: z.coerce.number().int().min(0),
+});
 
 type RouteCtx = { params: Promise<{ id: string }> };
 
-export async function GET(_req: Request, ctx: RouteCtx) {
+export async function GET(req: Request, ctx: RouteCtx) {
   const auth = await requireStaffUser();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
   }
 
   const { id } = await ctx.params;
-  const { data: ticket, error } = await auth.supabase
-    .from("support_tickets")
-    .select("*")
-    .eq("id", id)
-    .maybeSingle();
+  const params = new URL(req.url).searchParams;
+  let poll: z.infer<typeof PollSchema> | null = null;
+  if (params.has("since")) {
+    const parsed = PollSchema.safeParse(Object.fromEntries(params));
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid query", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+    poll = parsed.data;
+  }
 
-  if (error) {
-    console.error("support get", error);
+  let ticketQuery = auth.supabase.from("support_tickets").select("*").eq("id", id);
+  let eventsQuery = auth.supabase
+    .from("support_ticket_events")
+    .select(EVENT_COLUMNS)
+    .eq("ticket_id", id);
+  if (poll) {
+    ticketQuery = ticketQuery.neq("updated_at", poll.since);
+    eventsQuery = eventsQuery.gt("id", poll.afterEvent);
+  }
+
+  const [{ data: ticket, error }, { data: events, error: eventsError }] =
+    await Promise.all([
+      ticketQuery.maybeSingle(),
+      eventsQuery.order("created_at", { ascending: true }),
+    ]);
+
+  if (error || eventsError) {
+    console.error("support get", error ?? eventsError);
     return NextResponse.json({ error: "Unable to load ticket" }, { status: 500 });
   }
-  if (!ticket) {
+  if (!ticket && !poll) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-
-  const { data: events } = await auth.supabase
-    .from("support_ticket_events")
-    .select("*")
-    .eq("ticket_id", id)
-    .order("created_at", { ascending: true });
 
   return NextResponse.json({ ticket, events: events ?? [] });
 }
