@@ -8,6 +8,7 @@ import { bangkokTodayIso } from "@/lib/bi/sales-periods";
 import { displayInvoiceCount } from "./generated-bill";
 import {
   applyIssuedFullInvoices,
+  applyPurchaseCreditNoteDates,
   fullInvoiceLineKey,
   mergeVatUploadedBounds,
   monthEndIso,
@@ -59,6 +60,9 @@ function mapVatRegisterRow(row: Record<string, unknown>): VatRegisterRow {
     source: asString(row.source),
     source_ref: asNullable(row.source_ref),
     bill_date: asString(row.bill_date).slice(0, 10),
+    document_date: row.document_date
+      ? asString(row.document_date).slice(0, 10)
+      : null,
     bill_no: asString(row.bill_no),
     display_bill_no: asString(row.display_bill_no),
     party_name: asNullable(row.party_name),
@@ -163,7 +167,11 @@ export async function fetchVatRegister(
     input.monthStart,
     monthEndIso(input.monthStart)
   );
-  const withInvoices = await attachFullInvoices(supabase, withCreditors);
+  const withDocumentDates = await attachPurchaseCreditNoteDates(
+    supabase,
+    withCreditors
+  );
+  const withInvoices = await attachFullInvoices(supabase, withDocumentDates);
   const { rows: enriched, incomplete } = await attachExpenseImages(
     supabase,
     withInvoices
@@ -216,7 +224,11 @@ export async function fetchVatRegisterRange(
     input.from,
     input.to
   );
-  const withInvoices = await attachFullInvoices(supabase, withCreditors);
+  const withDocumentDates = await attachPurchaseCreditNoteDates(
+    supabase,
+    withCreditors
+  );
+  const withInvoices = await attachFullInvoices(supabase, withDocumentDates);
   const { rows: enriched } = await attachExpenseImages(supabase, withInvoices);
   return enriched;
 }
@@ -469,6 +481,47 @@ async function attachPurchaseCreditors(
       display_bill_no: purchaseTaxInvoiceDisplay(party?.noteNo, row.bill_no),
     };
   });
+}
+
+/**
+ * Purchase credit notes: show the creditor document date.
+ * bill_date / line_key / report_month stay on the tax-book line so files,
+ * paid status, and the filing month do not move.
+ */
+async function attachPurchaseCreditNoteDates(
+  supabase: SupabaseClient,
+  rows: VatRegisterRow[]
+): Promise<VatRegisterRow[]> {
+  const billNos = [
+    ...new Set(
+      rows
+        .filter((row) => row.side === "purchase" && row.source !== "expense")
+        .map((row) => row.bill_no.trim().toUpperCase())
+        .filter(Boolean)
+    ),
+  ];
+  if (billNos.length === 0) return rows;
+
+  const dates = new Map<string, string>();
+  for (let index = 0; index < billNos.length; index += 200) {
+    const group = billNos.slice(index, index + 200);
+    const { data, error } = await supabase.rpc(
+      "fn_vat_purchase_credit_note_dates",
+      { p_bill_nos: group }
+    );
+    if (error || !Array.isArray(data)) {
+      if (error) console.error("vat credit note dates", error);
+      return rows;
+    }
+    for (const record of data as Record<string, unknown>[]) {
+      const billNo = asString(record.bill_no).trim().toUpperCase();
+      const vendorDate = asString(record.vendor_cn_date).slice(0, 10);
+      if (billNo && /^\d{4}-\d{2}-\d{2}$/.test(vendorDate)) {
+        dates.set(billNo, vendorDate);
+      }
+    }
+  }
+  return applyPurchaseCreditNoteDates(rows, dates);
 }
 
 function chunk<T>(items: T[], size: number): T[][] {

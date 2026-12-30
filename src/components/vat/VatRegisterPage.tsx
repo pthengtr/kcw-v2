@@ -64,6 +64,8 @@ import {
   vatAccountingMonth,
   vatBillDrill,
   vatCanSetDocMonth,
+  vatDocumentDate,
+  vatTaxPeriodMonth,
   VAT_DOC_MONTH_REQUIRES_INVOICE,
   VAT_DOC_TRACK_FROM,
   vatDocTrackingManualOnly,
@@ -184,18 +186,28 @@ function vatCell(id: VatRegisterColumnId, row: VatRegisterRow, index: number): R
       return index + 1;
     case "date":
       {
-        const bill = thaiDate(row.bill_date);
-        const billMonth = row.bill_date.slice(0, 7);
+        const documentDate = vatDocumentDate(row);
+        const bill = thaiDate(documentDate);
+        const documentMonth = documentDate.slice(0, 7);
+        const taxMonth = vatTaxPeriodMonth(row);
         const acctMonth =
           row.accounting_month?.slice(0, 7) ?? row.doc_month?.slice(0, 7) ?? null;
-        const showDocMonth = acctMonth && acctMonth !== billMonth;
-        if (!showDocMonth) return bill;
+        const showTaxPeriod = Boolean(taxMonth && documentMonth && taxMonth !== documentMonth);
+        const showDocMonth = Boolean(acctMonth && acctMonth !== documentMonth);
+        if (!showTaxPeriod && !showDocMonth) return bill;
         return (
           <span className="inline-flex flex-col leading-tight">
             <span>{bill}</span>
-            <span className="text-[11px] text-amber-700">
-              เอกสารบัญชี: {thaiMonthYear(acctMonth)}
-            </span>
+            {showTaxPeriod && taxMonth ? (
+              <span className="text-[11px] text-slate-600">
+                งวดภาษี: {thaiMonthYear(taxMonth)}
+              </span>
+            ) : null}
+            {showDocMonth && acctMonth ? (
+              <span className="text-[11px] text-amber-700">
+                เอกสารบัญชี: {thaiMonthYear(acctMonth)}
+              </span>
+            ) : null}
           </span>
         );
       }
@@ -1178,7 +1190,7 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-xs text-slate-500">
-                        {row.sheet} · {thaiDate(row.bill_date)}
+                        {row.sheet} · {thaiDate(vatDocumentDate(row))}
                       </p>
                       <BillNumber row={row} />
                       <PartyLines row={row} />
@@ -1524,7 +1536,7 @@ function TrackingList({
                   >
                     <div className="min-w-0">
                       <p className="text-xs text-slate-500">
-                        {row.branch} · {vatSheetLabel(row.sheet)} · {thaiDate(row.bill_date)}
+                        {row.branch} · {vatSheetLabel(row.sheet)} · {thaiDate(vatDocumentDate(row))}
                         {row.paid_on ? ` · จ่าย ${thaiDate(row.paid_on)}` : ""}
                       </p>
                       <BillNumber row={row} />
@@ -2543,13 +2555,26 @@ function LineDialog({
             </DialogHeader>
             <dl className="grid grid-cols-2 gap-2 text-sm">
               <div>
-                <dt className="text-slate-500">วันที่</dt>
-                <dd>{thaiDate(row.bill_date)}</dd>
+                <dt className="text-slate-500">วันที่เอกสาร</dt>
+                <dd>{thaiDate(vatDocumentDate(row))}</dd>
               </div>
               <div>
                 <dt className="text-slate-500">ยอดสุทธิ</dt>
                 <dd>{formatBaht(row.after_vat, true)}</dd>
               </div>
+              {vatDocumentDate(row) !== row.bill_date.slice(0, 10) ||
+              vatTaxPeriodMonth(row) !== vatDocumentDate(row).slice(0, 7) ? (
+                <>
+                  <div>
+                    <dt className="text-slate-500">งวดภาษี</dt>
+                    <dd>{thaiMonthYear(vatTaxPeriodMonth(row))}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">วันที่ในสมุดภาษี</dt>
+                    <dd>{thaiDate(row.bill_date)}</dd>
+                  </div>
+                </>
+              ) : null}
               <div className="col-span-2">
                 <dt className="text-slate-500">{partyHeading(row.side)}</dt>
                 <dd>
@@ -3500,7 +3525,7 @@ function AddOldDocDialog({
                 >
                   <div className="min-w-0">
                     <p className="text-xs text-slate-500">
-                      {thaiDate(row.bill_date)} · {vatSheetLabel(row.sheet)} ·{" "}
+                      {thaiDate(vatDocumentDate(row))} · {vatSheetLabel(row.sheet)} ·{" "}
                       {row.party_name || "—"}
                     </p>
                     <BillNumber row={row} />
