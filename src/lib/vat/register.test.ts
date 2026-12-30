@@ -38,6 +38,9 @@ import {
   filterVatDocTrackingRows,
   groupVatRowsByParty,
   mergeVatUploadedBounds,
+  applyPurchaseCreditNoteDates,
+  vatDocumentDate,
+  vatTaxPeriodMonth,
   vatRegisterInDateRange,
   vatRegisterInUploadDateRange,
   vatRegisterKpiMatch,
@@ -1340,5 +1343,49 @@ describe("vat register search and accounting use", () => {
         uploadTo: "2026-12-15",
       }).map((row) => row.bill_no)
     ).toEqual(["U1", "U2"]);
+  });
+});
+
+describe("purchase credit-note document date", () => {
+  it("shows the creditor date without changing the tax-book date", () => {
+    const row = {
+      side: "purchase",
+      source: "parts9",
+      bill_no: "-202608/00100",
+      bill_date: "2026-12-24",
+      report_month: "2026-12-01",
+      document_date: null as string | null,
+    };
+    const [next] = applyPurchaseCreditNoteDates(
+      [row],
+      new Map([["-202608/00100", "2026-08-29"]])
+    );
+    expect(next.bill_date).toBe("2026-12-24");
+    expect(next.report_month).toBe("2026-12-01");
+    expect(vatDocumentDate(next)).toBe("2026-08-29");
+    expect(vatTaxPeriodMonth(next)).toBe("2026-12");
+    expect(vatRegisterInDateRange(next, "2026-08-29", "2026-08-29")).toBe(true);
+    expect(vatRegisterInDateRange(next, "2026-12-24", "2026-12-24")).toBe(false);
+  });
+
+  it("leaves expense rows and unmatched purchase bills on the book date", () => {
+    const expense = {
+      side: "purchase",
+      source: "expense",
+      bill_no: "-202608/00100",
+      bill_date: "2026-12-24",
+    };
+    const invoice = {
+      side: "purchase",
+      source: "parts9",
+      bill_no: "IV-1",
+      bill_date: "2026-12-02",
+    };
+    const dates = new Map([["-202608/00100", "2026-08-29"]]);
+    expect(applyPurchaseCreditNoteDates([expense, invoice], dates)).toEqual([
+      expense,
+      invoice,
+    ]);
+    expect(vatDocumentDate(invoice)).toBe("2026-12-02");
   });
 });

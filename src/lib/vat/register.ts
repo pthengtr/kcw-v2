@@ -165,8 +165,16 @@ export type VatRegisterRow = {
   /**
    * Tax-book date. Purchase parts9 prefers hq_receive.vendor_bill_date
    * (supplier invoice date) over PIMAS.BILLDATE (receive/posting date).
+   * Identity for line_key, files, and the tax-period month. Do not replace
+   * this with a later display date.
    */
   bill_date: string;
+  /**
+   * Date printed on the source document (YYYY-MM-DD). Purchase credit notes
+   * use hq_receive.credit_notes.vendor_cn_date when the creditor document is
+   * recorded. Falls back to bill_date. Independent of the tax-period month.
+   */
+  document_date?: string | null;
   /** Calendar month of the tax book (derived from bill_date). */
   bill_month?: string | null;
   /** Source document key (purchase: PIMAS BILLNO). Identity for line_key and files. */
@@ -517,13 +525,52 @@ export function compareSheets(a: string, b: string): number {
   return a.localeCompare(b, "th");
 }
 
-/** Book line order: bill date, then bill number (numeric-aware). */
+/** Document date shown on the register and Excel. Tax-book identity stays on bill_date. */
+export function vatDocumentDate(
+  row: Pick<VatRegisterRow, "bill_date"> & { document_date?: string | null }
+): string {
+  const doc = row.document_date?.trim() ?? "";
+  if (/^\d{4}-\d{2}-\d{2}/.test(doc)) return doc.slice(0, 10);
+  return (row.bill_date ?? "").slice(0, 10);
+}
+
+/** Tax-period month (YYYY-MM) from the book month, else the tax-book date. */
+export function vatTaxPeriodMonth(
+  row: Pick<VatRegisterRow, "bill_date"> & { report_month?: string | null }
+): string {
+  const report = row.report_month?.trim() ?? "";
+  if (report.length >= 7) return report.slice(0, 7);
+  return (row.bill_date ?? "").slice(0, 7);
+}
+
+/**
+ * Overlay creditor credit-note dates onto purchase rows.
+ * bill_date, report_month, and line_key stay unchanged.
+ */
+export function applyPurchaseCreditNoteDates<
+  T extends {
+    side: string;
+    source: string;
+    bill_no: string;
+    document_date?: string | null;
+  },
+>(rows: T[], dates: ReadonlyMap<string, string>): T[] {
+  if (dates.size === 0) return rows;
+  return rows.map((row) => {
+    if (row.side !== "purchase" || row.source === "expense") return row;
+    const vendor = dates.get(row.bill_no.trim().toUpperCase());
+    if (!vendor || !/^\d{4}-\d{2}-\d{2}/.test(vendor)) return row;
+    return { ...row, document_date: vendor.slice(0, 10) };
+  });
+}
+
+/** Book line order: document date, then bill number (numeric-aware). */
 export function compareVatRegisterRows(
-  a: Pick<VatRegisterRow, "bill_date" | "bill_no">,
-  b: Pick<VatRegisterRow, "bill_date" | "bill_no">
+  a: Pick<VatRegisterRow, "bill_date" | "bill_no"> & { document_date?: string | null },
+  b: Pick<VatRegisterRow, "bill_date" | "bill_no"> & { document_date?: string | null }
 ): number {
-  const dateA = a.bill_date.slice(0, 10);
-  const dateB = b.bill_date.slice(0, 10);
+  const dateA = vatDocumentDate(a);
+  const dateB = vatDocumentDate(b);
   if (dateA !== dateB) return dateA < dateB ? -1 : 1;
   return a.bill_no.localeCompare(b.bill_no, "th", {
     numeric: true,
@@ -1098,6 +1145,7 @@ type VatRegisterListRow = Pick<
   | "bill_no"
   | "display_bill_no"
   | "bill_date"
+  | "document_date"
   | "party_name"
   | "party_code"
   | "tax_id"
@@ -1114,13 +1162,13 @@ type VatRegisterListRow = Pick<
   | "last_uploaded_at"
 >;
 
-/** Inclusive bill_date window. Empty from/to means unbounded on that side. */
+/** Inclusive document-date window. Empty from/to means unbounded on that side. */
 export function vatRegisterInDateRange(
-  row: Pick<VatRegisterRow, "bill_date">,
+  row: Pick<VatRegisterRow, "bill_date"> & { document_date?: string | null },
   dateFrom?: string | null,
   dateTo?: string | null
 ): boolean {
-  const day = (row.bill_date ?? "").slice(0, 10);
+  const day = vatDocumentDate(row);
   if (!day) return !dateFrom && !dateTo;
   const from = dateFrom?.slice(0, 10) ?? "";
   const to = dateTo?.slice(0, 10) ?? "";

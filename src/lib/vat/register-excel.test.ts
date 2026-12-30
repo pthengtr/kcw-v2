@@ -325,6 +325,31 @@ describe("vat workbook files", () => {
     expect(syp.sheets.map((sheet) => sheet.name)).toEqual(["3TD", "รวม"]);
   });
 
+  it("prints the creditor credit-note date and keeps the tax period in the remark", () => {
+    const [purchase] = vatRegisterWorkbookFiles(
+      [
+        line({
+          sheet: "ลดหนี้ซื้อ",
+          side: "purchase",
+          bill_no: "-202608/00100",
+          display_bill_no: "-202608/00100",
+          bill_date: "2026-12-24",
+          document_date: "2026-08-29",
+          report_month: "2026-12-01",
+          party_name: "บริษัท เดชณรงค์ แทรคเตอร์ จำกัด (สำนักงานใหญ่)",
+          before_vat: -1800,
+          vat: -126,
+          after_vat: -1926,
+        }),
+      ],
+      { month: "2026-12", branch: "HQ", side: "purchase" }
+    );
+    const sheet = purchase.sheets.find((item) => item.name === "ลดหนี้ซื้อ");
+    expect(sheet?.rows[0][1]).toBe("29/08/2569");
+    expect(sheet?.rows[0][2]).toBe("-202608/00100");
+    expect(sheet?.rows[0][9]).toBe("งวดภาษี 2026-12");
+  });
+
   it("limits Excel books to the selected document types", () => {
     const [sales] = vatRegisterWorkbookFiles(rows, {
       month: "2026-10",

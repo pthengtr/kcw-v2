@@ -1,6 +1,8 @@
 import {
   VAT_MISSING_TAX_INVOICE_NO,
+  vatDocumentDate,
   vatRegisterCanceled,
+  vatTaxPeriodMonth,
   type VatRegisterRow,
   type VatRegisterSide,
 } from "@/lib/vat/register";
@@ -257,8 +259,15 @@ function bookLines(
         billMode === "purchase"
           ? row.display_bill_no.trim() || VAT_MISSING_TAX_INVOICE_NO
           : excelBillNo(row.bill_no, sheet);
+      const documentDate = vatDocumentDate(row);
+      const taxMonth = vatTaxPeriodMonth(row);
+      const baseRemark = replacedByTo ? `อ้างอิง ${toRef}` : (row.remark ?? "").trim();
+      const remark =
+        taxMonth && documentDate.slice(0, 7) !== taxMonth
+          ? [baseRemark, `งวดภาษี ${taxMonth}`].filter(Boolean).join(" · ")
+          : baseRemark;
       return {
-        dateIso: row.bill_date.slice(0, 10),
+        dateIso: documentDate,
         rawBill: row.bill_no,
         bill: display,
         party: vatBuyerName(sheet, row.party_name),
@@ -267,7 +276,7 @@ function bookLines(
         vat: canceled ? 0 : row.vat,
         after: canceled ? 0 : row.after_vat,
         detail: canceled ? "ยกเลิก" : (row.detail ?? "").trim(),
-        remark: replacedByTo ? `อ้างอิง ${toRef}` : (row.remark ?? "").trim(),
+        remark,
       };
     })
     .sort((a, b) => cmp(a.dateIso, b.dateIso) || cmp(a.rawBill, b.rawBill));
