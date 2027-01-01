@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Calculator,
   Landmark,
@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { buildIncomeStatementHighlights } from "@/lib/bi/highlights";
+import { resolveIncomeStatementPeriodRange } from "@/lib/bi/income-statement";
 import type {
   BiIncomeStatementBranchFilter,
   BiIncomeStatementOverview,
@@ -21,17 +22,14 @@ import {
   pctChange,
 } from "@/lib/bi/sales-format";
 import {
-  bangkokCurrentMonthIso,
-  bangkokTodayIso,
   formatThaiDateRange,
   preferDailyBreakdown,
-  periodLabel,
-  resolvePeriodRange,
 } from "@/lib/bi/sales-periods";
-import type { BiCustomDateMode, BiPeriodPreset } from "@/lib/bi/sales-types";
-import { cn } from "@/lib/utils";
 import BiHighlightsCard from "@/components/bi/BiHighlightsCard";
 import BiLoadingBody from "@/components/bi/BiLoadingBody";
+import BiPeriodFilter, {
+  useBiPeriodFilter,
+} from "@/components/bi/BiPeriodFilter";
 import SalesKpiCard from "@/components/bi/sales/SalesKpiCard";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -49,70 +47,16 @@ import IncomeStatementForecastCard from "./IncomeStatementForecastCard";
 import IncomeStatementTable from "./IncomeStatementTable";
 import IncomeStatementTrendChart from "./IncomeStatementTrendChart";
 
-const PERIODS: BiPeriodPreset[] = ["month", "ytd", "custom"];
-
-/** Full calendar end so mid-period / YTD forecast can extrapolate to period end. */
-function resolveIncomeStatementPeriodRange(
-  preset: BiPeriodPreset,
-  customFrom: string,
-  customTo: string,
-  customMode: BiCustomDateMode,
-  customMonth: string
-): { from: string; to: string } {
-  const today = bangkokTodayIso();
-
-  if (preset === "month") {
-    const monthIso = today.slice(0, 7);
-    const year = Number(monthIso.slice(0, 4));
-    const month = Number(monthIso.slice(5, 7));
-    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    return {
-      from: `${monthIso}-01`,
-      to: `${monthIso}-${String(lastDay).padStart(2, "0")}`,
-    };
-  }
-
-  if (preset === "ytd") {
-    const year = Number(today.slice(0, 4));
-    return { from: `${year}-01-01`, to: `${year}-12-31` };
-  }
-
-  if (customMode === "month") {
-    const monthIso = customMonth || bangkokCurrentMonthIso();
-    const match = /^(\d{4})-(\d{2})$/.exec(monthIso);
-    if (match) {
-      const year = Number(match[1]);
-      const month = Number(match[2]);
-      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-      return {
-        from: `${match[1]}-${match[2]}-01`,
-        to: `${match[1]}-${match[2]}-${String(lastDay).padStart(2, "0")}`,
-      };
-    }
-  }
-
-  return resolvePeriodRange(
-    preset,
-    customFrom,
-    customTo,
-    new Date(),
-    customMode,
-    customMonth
-  );
-}
-
 function formatMarginPct(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return "—";
   return `${value.toFixed(1)}%`;
 }
 
 export default function IncomeStatementOverviewPage() {
-  const [preset, setPreset] = useState<BiPeriodPreset>("ytd");
+  const period = useBiPeriodFilter("ytd");
+  const { preset, customFrom, customTo, customMode, customMonth, customYear } =
+    period;
   const [branch, setBranch] = useState<BiIncomeStatementBranchFilter>("ALL");
-  const [customMode, setCustomMode] = useState<BiCustomDateMode>("single");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const [customMonth, setCustomMonth] = useState("");
   const [overview, setOverview] = useState<BiIncomeStatementOverview | null>(
     null
   );
@@ -126,12 +70,17 @@ export default function IncomeStatementOverviewPage() {
         customFrom,
         customTo,
         customMode,
-        customMonth
+        customMonth,
+        customYear
       ),
-    [preset, customFrom, customTo, customMode, customMonth]
+    [preset, customFrom, customTo, customMode, customMonth, customYear]
   );
 
+  const latestRequest = useRef(0);
+
   const load = useCallback(async () => {
+    // Period buttons stay enabled while loading; ignore superseded responses.
+    const requestId = ++latestRequest.current;
     setLoading(true);
     setError(null);
     try {
@@ -168,26 +117,20 @@ export default function IncomeStatementOverviewPage() {
       if (!json.overview) {
         throw new Error("ไม่มีข้อมูล");
       }
+      if (requestId !== latestRequest.current) return;
       setOverview(json.overview);
     } catch (err) {
+      if (requestId !== latestRequest.current) return;
       setOverview(null);
       setError(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }, [range.from, range.to, branch]);
 
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    if (preset !== "custom") return;
-    const today = bangkokTodayIso();
-    setCustomFrom((prev) => prev || today);
-    setCustomTo((prev) => prev || today);
-    setCustomMonth((prev) => prev || bangkokCurrentMonthIso());
-  }, [preset]);
 
   const useDaily = preferDailyBreakdown(range.from, range.to);
   const trendRows = overview
@@ -270,100 +213,34 @@ export default function IncomeStatementOverviewPage() {
           </Button>
         </div>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">ช่วงเวลา</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {PERIODS.map((p) => (
-                <Button
-                  key={p}
-                  type="button"
-                  size="sm"
-                  variant={preset === p ? "default" : "outline"}
-                  className={cn("h-8", preset === p && "shadow-sm")}
-                  onClick={() => setPreset(p)}
-                  disabled={loading}
+        <BiPeriodFilter
+          idPrefix="bi-income-statement"
+          filter={period}
+          extraFilters={
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="bi-income-statement-branch">สาขา</Label>
+              <Select
+                value={branch}
+                onValueChange={(v) =>
+                  setBranch(v as BiIncomeStatementBranchFilter)
+                }
+                disabled={loading}
+              >
+                <SelectTrigger
+                  id="bi-income-statement-branch"
+                  className="w-full min-w-0"
                 >
-                  {periodLabel(p)}
-                </Button>
-              ))}
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">ทุกสาขา</SelectItem>
+                  <SelectItem value="HQ">สำนักงานใหญ่</SelectItem>
+                  <SelectItem value="SYP">สี่แยกพัฒนา</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">สาขา</Label>
-            <Select
-              value={branch}
-              onValueChange={(v) =>
-                setBranch(v as BiIncomeStatementBranchFilter)
-              }
-              disabled={loading}
-            >
-              <SelectTrigger className="h-9">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">ทุกสาขา</SelectItem>
-                <SelectItem value="HQ">สำนักงานใหญ่</SelectItem>
-                <SelectItem value="SYP">สี่แยกพัฒนา</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {preset === "custom" ? (
-            <>
-              <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">โหมดวันที่</Label>
-                <Select
-                  value={customMode}
-                  onValueChange={(v) => setCustomMode(v as BiCustomDateMode)}
-                >
-                  <SelectTrigger className="h-9">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="single">วันเดียว</SelectItem>
-                    <SelectItem value="month">ทั้งเดือน</SelectItem>
-                    <SelectItem value="range">ช่วงวันที่</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {customMode === "month" ? (
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">เดือน</Label>
-                  <input
-                    type="month"
-                    value={customMonth}
-                    onChange={(e) => setCustomMonth(e.target.value)}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  />
-                </div>
-              ) : (
-                <div className="space-y-1.5 sm:col-span-1">
-                  <Label className="text-xs text-muted-foreground">
-                    {customMode === "range" ? "จาก – ถึง" : "วันที่"}
-                  </Label>
-                  <div className="flex gap-2">
-                    <input
-                      type="date"
-                      value={customFrom}
-                      onChange={(e) => setCustomFrom(e.target.value)}
-                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    />
-                    {customMode === "range" ? (
-                      <input
-                        type="date"
-                        value={customTo}
-                        onChange={(e) => setCustomTo(e.target.value)}
-                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                      />
-                    ) : null}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : null}
-        </div>
+          }
+        />
       </header>
 
       {error ? (

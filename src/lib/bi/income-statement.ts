@@ -7,6 +7,13 @@ import {
   type BiIncomeStatementTrendRow,
 } from "./income-statement-types";
 import type { BiExpenseOverview, BiExpenseTrendRow } from "./expense-types";
+import {
+  bangkokCurrentMonthIso,
+  bangkokTodayIso,
+  resolvePeriodRange,
+  type DateRange,
+} from "./sales-periods";
+import type { BiCustomDateMode, BiPeriodPreset } from "./sales-types";
 import type {
   BiVatBranchRow,
   BiVatForecast,
@@ -25,6 +32,52 @@ const BRANCH_LABEL_TO_KEY: Record<string, "HQ" | "SYP"> = {
   สำนักงานใหญ่: "HQ",
   สี่แยกพัฒนา: "SYP",
 };
+
+function fullMonthRange(monthIso: string): DateRange {
+  const year = Number(monthIso.slice(0, 4));
+  const month = Number(monthIso.slice(5, 7));
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    from: `${monthIso}-01`,
+    to: `${monthIso}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
+/** Full calendar end so mid-period / YTD forecast can extrapolate to period end. */
+export function resolveIncomeStatementPeriodRange(
+  preset: BiPeriodPreset,
+  customFrom = "",
+  customTo = "",
+  customMode: BiCustomDateMode = "single",
+  customMonth = "",
+  customYear?: number,
+  now = new Date()
+): DateRange {
+  const today = bangkokTodayIso(now);
+
+  if (preset === "month") return fullMonthRange(today.slice(0, 7));
+
+  if (preset === "custom" && customMode === "month") {
+    const monthIso = customMonth || bangkokCurrentMonthIso(now);
+    if (/^(\d{4})-(\d{2})$/.test(monthIso)) return fullMonthRange(monthIso);
+  }
+
+  const range = resolvePeriodRange(
+    preset,
+    customFrom,
+    customTo,
+    now,
+    customMode,
+    customMonth,
+    // YTD is always the current year, whatever year was picked under custom.
+    preset === "custom" ? customYear : undefined
+  );
+
+  if (preset === "ytd" || (preset === "custom" && customMode === "year")) {
+    return { from: range.from, to: `${range.from.slice(0, 4)}-12-31` };
+  }
+  return range;
+}
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
