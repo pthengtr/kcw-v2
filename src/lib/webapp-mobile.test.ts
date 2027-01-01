@@ -148,8 +148,15 @@ describe("Webapp mobile layout", () => {
     expect(sales).not.toContain("ออนไลน์ vs หน้าร้าน");
     expect(sales).toContain("เฉลี่ยบิลต่อวัน");
     expect(sales).toContain("SalesPeriodTable");
-    expect(sales).toContain('value="month"');
-    expect(sales).toContain('type="month"');
+    expect(sales).toContain("BiPeriodFilter");
+
+    const periodFilter = read("src/components/bi/BiPeriodFilter.tsx");
+    expect(periodFilter).toContain('value="month"');
+    expect(periodFilter).toContain('type="month"');
+    expect(periodFilter).toContain('value="year"');
+    expect(periodFilter).toContain("grid-cols-2");
+    expect(periodFilter).toContain("md:grid-cols-4");
+    expect(periodFilter).toContain("lastYear");
 
     const split = read("src/components/bi/sales/SalesSplitChart.tsx");
     expect(split).not.toContain("<Legend");

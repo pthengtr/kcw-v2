@@ -18,21 +18,15 @@ import {
   pctChange,
 } from "@/lib/bi/sales-format";
 import {
-  bangkokCurrentMonthIso,
-  bangkokTodayIso,
   formatThaiDateRange,
   preferDailyBreakdown,
-  periodLabel,
-  resolvePeriodRange,
 } from "@/lib/bi/sales-periods";
-import type {
-  BiBranchFilter,
-  BiCustomDateMode,
-  BiPeriodPreset,
-} from "@/lib/bi/sales-types";
-import { cn } from "@/lib/utils";
+import type { BiBranchFilter } from "@/lib/bi/sales-types";
 import BiHighlightsCard from "@/components/bi/BiHighlightsCard";
 import BiLoadingBody from "@/components/bi/BiLoadingBody";
+import BiPeriodFilter, {
+  useBiPeriodFilter,
+} from "@/components/bi/BiPeriodFilter";
 import SalesKpiCard from "@/components/bi/sales/SalesKpiCard";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -50,37 +44,19 @@ import IncomeBranchTable from "./IncomeBranchTable";
 import IncomeOpexTable from "./IncomeOpexTable";
 import IncomeTrendChart from "./IncomeTrendChart";
 
-const PERIODS: BiPeriodPreset[] = ["month", "ytd", "custom"];
-
 function formatMarginPct(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return "—";
   return `${value.toFixed(1)}%`;
 }
 
 export default function IncomeOverviewPage() {
-  const [preset, setPreset] = useState<BiPeriodPreset>("month");
+  const period = useBiPeriodFilter();
+  const { range } = period;
   const [branch, setBranch] = useState<BiBranchFilter>("ALL");
-  const [customMode, setCustomMode] = useState<BiCustomDateMode>("single");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const [customMonth, setCustomMonth] = useState("");
   const [overview, setOverview] = useState<BiIncomeOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [blankCostOpen, setBlankCostOpen] = useState(false);
-
-  const range = useMemo(
-    () =>
-      resolvePeriodRange(
-        preset,
-        customFrom,
-        customTo,
-        new Date(),
-        customMode,
-        customMonth
-      ),
-    [preset, customFrom, customTo, customMode, customMonth]
-  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -115,14 +91,6 @@ export default function IncomeOverviewPage() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    if (preset !== "custom") return;
-    const today = bangkokTodayIso();
-    setCustomFrom((prev) => prev || today);
-    setCustomTo((prev) => prev || today);
-    setCustomMonth((prev) => prev || bangkokCurrentMonthIso());
-  }, [preset]);
 
   const useDaily = preferDailyBreakdown(range.from, range.to);
   const trendRows = overview
@@ -204,32 +172,17 @@ export default function IncomeOverviewPage() {
           </Button>
         </div>
 
-        <div className="mt-4 flex flex-col gap-3">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="ช่วงเวลา">
-            {PERIODS.map((p) => (
-              <Button
-                key={p}
-                type="button"
-                size="sm"
-                variant={preset === p ? "default" : "outline"}
-                className={cn(
-                  preset === p && "bg-slate-800 hover:bg-slate-700"
-                )}
-                onClick={() => setPreset(p)}
-              >
-                {periodLabel(p)}
-              </Button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="space-y-1.5">
+        <BiPeriodFilter
+          idPrefix="bi-income"
+          filter={period}
+          extraFilters={
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="bi-income-branch">สาขา</Label>
               <Select
                 value={branch}
                 onValueChange={(v) => setBranch(v as BiBranchFilter)}
               >
-                <SelectTrigger id="bi-income-branch" className="w-full">
+                <SelectTrigger id="bi-income-branch" className="w-full min-w-0">
                   <SelectValue placeholder="สาขา" />
                 </SelectTrigger>
                 <SelectContent>
@@ -240,76 +193,8 @@ export default function IncomeOverviewPage() {
                 </SelectContent>
               </Select>
             </div>
-
-            {preset === "custom" ? (
-              <>
-                <div className="space-y-1.5">
-                  <Label htmlFor="bi-income-custom-mode">รูปแบบวันที่</Label>
-                  <Select
-                    value={customMode}
-                    onValueChange={(v) =>
-                      setCustomMode(v as BiCustomDateMode)
-                    }
-                  >
-                    <SelectTrigger id="bi-income-custom-mode" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="single">วันเดียว</SelectItem>
-                      <SelectItem value="month">เดือน</SelectItem>
-                      <SelectItem value="range">ช่วงวันที่</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {customMode === "month" ? (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="bi-income-month">เดือน</Label>
-                    <input
-                      id="bi-income-month"
-                      type="month"
-                      value={customMonth}
-                      onChange={(e) => setCustomMonth(e.target.value)}
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    />
-                  </div>
-                ) : (
-                  <>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="bi-income-from">
-                        {customMode === "single" ? "วันที่" : "จากวันที่"}
-                      </Label>
-                      <input
-                        id="bi-income-from"
-                        type="date"
-                        value={customFrom}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setCustomFrom(value);
-                          if (customMode === "single") setCustomTo(value);
-                        }}
-                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                      />
-                    </div>
-
-                    {customMode === "range" ? (
-                      <div className="space-y-1.5 sm:col-start-1 lg:col-start-auto">
-                        <Label htmlFor="bi-income-to">ถึงวันที่</Label>
-                        <input
-                          id="bi-income-to"
-                          type="date"
-                          value={customTo}
-                          onChange={(e) => setCustomTo(e.target.value)}
-                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                        />
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </>
-            ) : null}
-          </div>
-        </div>
+          }
+        />
       </header>
 
       {error ? (

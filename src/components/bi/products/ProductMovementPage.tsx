@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -17,19 +17,15 @@ import type {
 } from "@/lib/bi/product-movement-types";
 import { formatBahtCompact, formatCount } from "@/lib/bi/sales-format";
 import {
-  bangkokCurrentMonthIso,
   bangkokTodayIso,
   formatThaiDateRange,
-  periodLabel,
-  resolvePeriodRange,
 } from "@/lib/bi/sales-periods";
-import type {
-  BiBranchFilter,
-  BiCustomDateMode,
-  BiPeriodPreset,
-} from "@/lib/bi/sales-types";
+import type { BiBranchFilter } from "@/lib/bi/sales-types";
 import { cn } from "@/lib/utils";
 import BiLoadingBody from "@/components/bi/BiLoadingBody";
+import BiPeriodFilter, {
+  useBiPeriodFilter,
+} from "@/components/bi/BiPeriodFilter";
 import SalesKpiCard from "@/components/bi/sales/SalesKpiCard";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -45,18 +41,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import DeadStockTable from "./DeadStockTable";
 import StockMoreTable from "./StockMoreTable";
 
-const PERIODS: BiPeriodPreset[] = ["month", "ytd", "custom"];
 const DEAD_PAGE_SIZE = 100;
 
 type TabId = "stock-more" | "dead";
 
 export default function ProductMovementPage() {
-  const [preset, setPreset] = useState<BiPeriodPreset>("month");
+  const period = useBiPeriodFilter();
+  const { range } = period;
   const [branch, setBranch] = useState<BiBranchFilter>("ALL");
-  const [customMode, setCustomMode] = useState<BiCustomDateMode>("single");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const [customMonth, setCustomMonth] = useState("");
   const [tab, setTab] = useState<TabId>("dead");
   const [deadAsOf, setDeadAsOf] = useState(() => bangkokTodayIso());
   const [deadSort, setDeadSort] = useState<BiDeadSort>("value_desc");
@@ -66,19 +58,6 @@ export default function ProductMovementPage() {
   const [overview, setOverview] = useState<BiProductMovement | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const range = useMemo(
-    () =>
-      resolvePeriodRange(
-        preset,
-        customFrom,
-        customTo,
-        new Date(),
-        customMode,
-        customMonth
-      ),
-    [preset, customFrom, customTo, customMode, customMonth]
-  );
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -173,13 +152,6 @@ export default function ProductMovementPage() {
     setTab(next);
   }, []);
 
-  useEffect(() => {
-    if (preset !== "custom") return;
-    const today = bangkokTodayIso();
-    setCustomFrom((prev) => prev || today);
-    setCustomTo((prev) => prev || today);
-    setCustomMonth((prev) => prev || bangkokCurrentMonthIso());
-  }, [preset]);
 
   const onDeadPrev = useCallback(() => {
     setDeadOffset((prev) => Math.max(0, prev - DEAD_PAGE_SIZE));
@@ -273,36 +245,17 @@ export default function ProductMovementPage() {
 
         <div className="mt-4 flex flex-col gap-3">
           {tab === "stock-more" ? (
-            <>
-              <div
-                className="flex flex-wrap gap-2"
-                role="group"
-                aria-label="ช่วงเวลา"
-              >
-                {PERIODS.map((p) => (
-                  <Button
-                    key={p}
-                    type="button"
-                    size="sm"
-                    variant={preset === p ? "default" : "outline"}
-                    className={cn(
-                      preset === p && "bg-slate-800 hover:bg-slate-700"
-                    )}
-                    onClick={() => setPreset(p)}
-                  >
-                    {periodLabel(p)}
-                  </Button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="space-y-1.5">
+            <BiPeriodFilter
+              idPrefix="bi-move"
+              filter={period}
+              extraFilters={
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="bi-move-branch">สาขาขาย</Label>
                   <Select
                     value={branch}
                     onValueChange={(v) => setBranch(v as BiBranchFilter)}
                   >
-                    <SelectTrigger id="bi-move-branch" className="w-full">
+                    <SelectTrigger id="bi-move-branch" className="w-full min-w-0">
                       <SelectValue placeholder="สาขา" />
                     </SelectTrigger>
                     <SelectContent>
@@ -313,78 +266,8 @@ export default function ProductMovementPage() {
                     </SelectContent>
                   </Select>
                 </div>
-
-                {preset === "custom" ? (
-                  <>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="bi-move-custom-mode">รูปแบบวันที่</Label>
-                      <Select
-                        value={customMode}
-                        onValueChange={(v) =>
-                          setCustomMode(v as BiCustomDateMode)
-                        }
-                      >
-                        <SelectTrigger
-                          id="bi-move-custom-mode"
-                          className="w-full"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="single">วันเดียว</SelectItem>
-                          <SelectItem value="month">เดือน</SelectItem>
-                          <SelectItem value="range">ช่วงวันที่</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    {customMode === "month" ? (
-                      <div className="space-y-1.5">
-                        <Label htmlFor="bi-move-month">เดือน</Label>
-                        <input
-                          id="bi-move-month"
-                          type="month"
-                          value={customMonth}
-                          onChange={(e) => setCustomMonth(e.target.value)}
-                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                        />
-                      </div>
-                    ) : (
-                      <>
-                        <div className="space-y-1.5">
-                          <Label htmlFor="bi-move-from">
-                            {customMode === "single" ? "วันที่" : "จากวันที่"}
-                          </Label>
-                          <input
-                            id="bi-move-from"
-                            type="date"
-                            value={customFrom}
-                            onChange={(e) => {
-                              const value = e.target.value;
-                              setCustomFrom(value);
-                              if (customMode === "single") setCustomTo(value);
-                            }}
-                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                          />
-                        </div>
-                        {customMode === "range" ? (
-                          <div className="space-y-1.5">
-                            <Label htmlFor="bi-move-to">ถึงวันที่</Label>
-                            <input
-                              id="bi-move-to"
-                              type="date"
-                              value={customTo}
-                              onChange={(e) => setCustomTo(e.target.value)}
-                              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                            />
-                          </div>
-                        ) : null}
-                      </>
-                    )}
-                  </>
-                ) : null}
-              </div>
-            </>
+              }
+            />
           ) : (
             <div className="grid max-w-sm grid-cols-1 gap-3">
               <div className="space-y-1.5">

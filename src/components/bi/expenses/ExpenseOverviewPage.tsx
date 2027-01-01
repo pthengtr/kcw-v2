@@ -24,16 +24,14 @@ import {
   pctChange,
 } from "@/lib/bi/sales-format";
 import {
-  bangkokCurrentMonthIso,
-  bangkokTodayIso,
   formatThaiDateRange,
-  periodLabel,
-  resolvePeriodRange,
+  isYearScalePeriod,
 } from "@/lib/bi/sales-periods";
-import type { BiCustomDateMode, BiPeriodPreset } from "@/lib/bi/sales-types";
-import { cn } from "@/lib/utils";
 import BiHighlightsCard from "@/components/bi/BiHighlightsCard";
 import BiLoadingBody from "@/components/bi/BiLoadingBody";
+import BiPeriodFilter, {
+  useBiPeriodFilter,
+} from "@/components/bi/BiPeriodFilter";
 import SalesKpiCard from "@/components/bi/sales/SalesKpiCard";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -52,51 +50,20 @@ import ExpenseItemTable from "./ExpenseItemTable";
 import ExpenseMonthCompareTable from "./ExpenseMonthCompareTable";
 import ExpenseTrendChart from "./ExpenseTrendChart";
 
-const PERIODS: BiPeriodPreset[] = ["month", "ytd", "custom"];
-
 const SOURCE_LABEL: Record<BiExpenseSourceFilter, string> = {
   ALL: "ทั้งหมด",
   ENTRIES: "บริษัท",
   GENERAL: "ทั่วไป",
 };
 
-function bangkokYearOptions(now = new Date()): number[] {
-  const current = Number(bangkokTodayIso(now).slice(0, 4));
-  const start = 2023;
-  const end = Math.max(current, start);
-  return Array.from({ length: end - start + 1 }, (_, i) => end - i);
-}
-
 export default function ExpenseOverviewPage() {
-  const [preset, setPreset] = useState<BiPeriodPreset>("month");
-  const [ytdYear, setYtdYear] = useState(() =>
-    Number(bangkokTodayIso().slice(0, 4))
-  );
+  const period = useBiPeriodFilter();
+  const { range } = period;
   const [branch, setBranch] = useState<string>("ALL");
   const [source, setSource] = useState<BiExpenseSourceFilter>("ALL");
-  const [customMode, setCustomMode] = useState<BiCustomDateMode>("single");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const [customMonth, setCustomMonth] = useState("");
   const [overview, setOverview] = useState<BiExpenseOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const yearOptions = useMemo(() => bangkokYearOptions(), []);
-
-  const range = useMemo(
-    () =>
-      resolvePeriodRange(
-        preset,
-        customFrom,
-        customTo,
-        new Date(),
-        customMode,
-        customMonth,
-        ytdYear
-      ),
-    [preset, customFrom, customTo, customMode, customMonth, ytdYear]
-  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -134,13 +101,6 @@ export default function ExpenseOverviewPage() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (preset !== "custom") return;
-    const today = bangkokTodayIso();
-    setCustomFrom((prev) => prev || today);
-    setCustomTo((prev) => prev || today);
-    setCustomMonth((prev) => prev || bangkokCurrentMonthIso());
-  }, [preset]);
 
   const amountDelta = overview
     ? pctChange(overview.summary.amount, overview.previous_summary.amount)
@@ -225,155 +185,51 @@ export default function ExpenseOverviewPage() {
           </Button>
         </div>
 
-        <div className="mt-4 flex flex-col gap-3">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="ช่วงเวลา">
-            {PERIODS.map((p) => (
-              <Button
-                key={p}
-                type="button"
-                size="sm"
-                variant={preset === p ? "default" : "outline"}
-                className={cn(
-                  preset === p && "bg-slate-800 hover:bg-slate-700"
-                )}
-                onClick={() => setPreset(p)}
-              >
-                {periodLabel(p)}
-              </Button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {preset === "ytd" ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="bi-expense-year">ปี</Label>
-                <Select
-                  value={String(ytdYear)}
-                  onValueChange={(v) => setYtdYear(Number(v))}
-                >
-                  <SelectTrigger id="bi-expense-year" className="w-full">
-                    <SelectValue placeholder="ปี" />
+        <BiPeriodFilter
+          idPrefix="bi-expense"
+          filter={period}
+          extraFilters={
+            <>
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="bi-expense-branch">สาขา</Label>
+                <Select value={branch} onValueChange={setBranch}>
+                  <SelectTrigger id="bi-expense-branch" className="w-full min-w-0">
+                    <SelectValue placeholder="สาขา" />
                   </SelectTrigger>
                   <SelectContent>
-                    {yearOptions.map((year) => (
-                      <SelectItem key={year} value={String(year)}>
-                        {year + 543} ({year})
+                    <SelectItem value="ALL">ทุกสาขา</SelectItem>
+                    {branchOptions.map((b) => (
+                      <SelectItem key={b.key} value={b.key}>
+                        {b.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
-            ) : null}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="bi-expense-branch">สาขา</Label>
-              <Select value={branch} onValueChange={setBranch}>
-                <SelectTrigger id="bi-expense-branch" className="w-full">
-                  <SelectValue placeholder="สาขา" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">ทุกสาขา</SelectItem>
-                  {branchOptions.map((b) => (
-                    <SelectItem key={b.key} value={b.key}>
-                      {b.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="bi-expense-source">แหล่งข้อมูล</Label>
-              <Select
-                value={source}
-                onValueChange={(v) => setSource(v as BiExpenseSourceFilter)}
-              >
-                <SelectTrigger id="bi-expense-source" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(SOURCE_LABEL) as BiExpenseSourceFilter[]).map(
-                    (key) => (
-                      <SelectItem key={key} value={key}>
-                        {SOURCE_LABEL[key]}
-                      </SelectItem>
-                    )
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {preset === "custom" ? (
-              <>
-                <div className="space-y-1.5">
-                  <Label htmlFor="bi-expense-custom-mode">รูปแบบวันที่</Label>
-                  <Select
-                    value={customMode}
-                    onValueChange={(v) =>
-                      setCustomMode(v as BiCustomDateMode)
-                    }
-                  >
-                    <SelectTrigger
-                      id="bi-expense-custom-mode"
-                      className="w-full"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="single">วันเดียว</SelectItem>
-                      <SelectItem value="month">เดือน</SelectItem>
-                      <SelectItem value="range">ช่วงวันที่</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {customMode === "month" ? (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="bi-expense-month">เดือน</Label>
-                    <input
-                      id="bi-expense-month"
-                      type="month"
-                      value={customMonth}
-                      onChange={(e) => setCustomMonth(e.target.value)}
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    />
-                  </div>
-                ) : (
-                  <>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="bi-expense-from">
-                        {customMode === "single" ? "วันที่" : "จากวันที่"}
-                      </Label>
-                      <input
-                        id="bi-expense-from"
-                        type="date"
-                        value={customFrom}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setCustomFrom(value);
-                          if (customMode === "single") setCustomTo(value);
-                        }}
-                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                      />
-                    </div>
-                    {customMode === "range" ? (
-                      <div className="space-y-1.5 sm:col-start-1">
-                        <Label htmlFor="bi-expense-to">ถึงวันที่</Label>
-                        <input
-                          id="bi-expense-to"
-                          type="date"
-                          value={customTo}
-                          onChange={(e) => setCustomTo(e.target.value)}
-                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                        />
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </>
-            ) : null}
-          </div>
-        </div>
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="bi-expense-source">แหล่งข้อมูล</Label>
+                <Select
+                  value={source}
+                  onValueChange={(v) => setSource(v as BiExpenseSourceFilter)}
+                >
+                  <SelectTrigger id="bi-expense-source" className="w-full min-w-0">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(SOURCE_LABEL) as BiExpenseSourceFilter[]).map(
+                      (key) => (
+                        <SelectItem key={key} value={key}>
+                          {SOURCE_LABEL[key]}
+                        </SelectItem>
+                      )
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          }
+        />
       </header>
 
       {error ? (
@@ -443,7 +299,7 @@ export default function ExpenseOverviewPage() {
             />
           </section>
 
-          {preset === "ytd" ? (
+          {isYearScalePeriod(period.preset, period.customMode) ? (
             <section>
               <ExpenseMonthCompareTable
                 monthColumns={overview.month_columns}

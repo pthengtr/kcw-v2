@@ -22,23 +22,17 @@ import {
 } from "@/lib/bi/sales-format";
 import { buildSalesHighlights } from "@/lib/bi/highlights";
 import {
-  bangkokCurrentMonthIso,
-  bangkokTodayIso,
   formatThaiDateRange,
   inclusiveDayCount,
-  periodLabel,
   preferDailyBreakdown,
-  resolvePeriodRange,
 } from "@/lib/bi/sales-periods";
-import type {
-  BiBranchFilter,
-  BiCustomDateMode,
-  BiPeriodPreset,
-  BiSalesOverview,
-} from "@/lib/bi/sales-types";
+import type { BiBranchFilter, BiSalesOverview } from "@/lib/bi/sales-types";
 import { cn } from "@/lib/utils";
 import BiHighlightsCard from "@/components/bi/BiHighlightsCard";
 import BiLoadingBody from "@/components/bi/BiLoadingBody";
+import BiPeriodFilter, {
+  useBiPeriodFilter,
+} from "@/components/bi/BiPeriodFilter";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -57,31 +51,13 @@ import SalesPeriodTable from "./SalesPeriodTable";
 import SalesSplitChart from "./SalesSplitChart";
 import SalesTrendChart from "./SalesTrendChart";
 
-const PERIODS: BiPeriodPreset[] = ["month", "ytd", "custom"];
-
 export default function SalesOverviewPage() {
-  const [preset, setPreset] = useState<BiPeriodPreset>("month");
+  const period = useBiPeriodFilter();
+  const { range } = period;
   const [branch, setBranch] = useState<BiBranchFilter>("ALL");
-  const [customMode, setCustomMode] = useState<BiCustomDateMode>("single");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const [customMonth, setCustomMonth] = useState("");
   const [overview, setOverview] = useState<BiSalesOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const range = useMemo(
-    () =>
-      resolvePeriodRange(
-        preset,
-        customFrom,
-        customTo,
-        new Date(),
-        customMode,
-        customMonth
-      ),
-    [preset, customFrom, customTo, customMode, customMonth]
-  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -116,14 +92,6 @@ export default function SalesOverviewPage() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    if (preset !== "custom") return;
-    const today = bangkokTodayIso();
-    setCustomFrom((prev) => prev || today);
-    setCustomTo((prev) => prev || today);
-    setCustomMonth((prev) => prev || bangkokCurrentMonthIso());
-  }, [preset]);
 
   const useDaily = preferDailyBreakdown(range.from, range.to);
   const dayCount = inclusiveDayCount(range.from, range.to);
@@ -208,32 +176,17 @@ export default function SalesOverviewPage() {
           </Button>
         </div>
 
-        <div className="mt-4 flex flex-col gap-3">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="ช่วงเวลา">
-            {PERIODS.map((p) => (
-              <Button
-                key={p}
-                type="button"
-                size="sm"
-                variant={preset === p ? "default" : "outline"}
-                className={cn(
-                  preset === p && "bg-slate-800 hover:bg-slate-700"
-                )}
-                onClick={() => setPreset(p)}
-              >
-                {periodLabel(p)}
-              </Button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="space-y-1.5">
+        <BiPeriodFilter
+          idPrefix="bi"
+          filter={period}
+          extraFilters={
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="bi-branch">สาขา</Label>
               <Select
                 value={branch}
                 onValueChange={(v) => setBranch(v as BiBranchFilter)}
               >
-                <SelectTrigger id="bi-branch" className="w-full">
+                <SelectTrigger id="bi-branch" className="w-full min-w-0">
                   <SelectValue placeholder="สาขา" />
                 </SelectTrigger>
                 <SelectContent>
@@ -244,76 +197,8 @@ export default function SalesOverviewPage() {
                 </SelectContent>
               </Select>
             </div>
-
-            {preset === "custom" ? (
-              <>
-                <div className="space-y-1.5">
-                  <Label htmlFor="bi-custom-mode">รูปแบบวันที่</Label>
-                  <Select
-                    value={customMode}
-                    onValueChange={(v) =>
-                      setCustomMode(v as BiCustomDateMode)
-                    }
-                  >
-                    <SelectTrigger id="bi-custom-mode" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="single">วันเดียว</SelectItem>
-                      <SelectItem value="month">เดือน</SelectItem>
-                      <SelectItem value="range">ช่วงวันที่</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {customMode === "month" ? (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="bi-month">เดือน</Label>
-                    <input
-                      id="bi-month"
-                      type="month"
-                      value={customMonth}
-                      onChange={(e) => setCustomMonth(e.target.value)}
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    />
-                  </div>
-                ) : (
-                  <>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="bi-from">
-                        {customMode === "single" ? "วันที่" : "จากวันที่"}
-                      </Label>
-                      <input
-                        id="bi-from"
-                        type="date"
-                        value={customFrom}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setCustomFrom(value);
-                          if (customMode === "single") setCustomTo(value);
-                        }}
-                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                      />
-                    </div>
-
-                    {customMode === "range" ? (
-                      <div className="space-y-1.5 sm:col-start-1 lg:col-start-auto">
-                        <Label htmlFor="bi-to">ถึงวันที่</Label>
-                        <input
-                          id="bi-to"
-                          type="date"
-                          value={customTo}
-                          onChange={(e) => setCustomTo(e.target.value)}
-                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                        />
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </>
-            ) : null}
-          </div>
-        </div>
+          }
+        />
       </header>
 
       {error ? (

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   normalizeIncomeBlankCosts,
   normalizeIncomeOverview,
+  previousIncomeCompareRange,
 } from "./income-queries";
 
 describe("normalizeIncomeOverview", () => {
@@ -138,5 +139,36 @@ describe("normalizeIncomeBlankCosts", () => {
     expect(blank.lines[0]?.bill_no).toBe("K6907-001");
     expect(blank.lines[0]?.bcode).toBe("0100123");
     expect(blank.truncated).toBe(false);
+  });
+});
+
+describe("previousIncomeCompareRange", () => {
+  it("compares a full calendar year to the previous calendar year", () => {
+    expect(previousIncomeCompareRange("2026-01-01", "2026-12-31")).toEqual({
+      previous_from: "2025-01-01",
+      previous_to: "2025-12-31",
+    });
+  });
+
+  it("keeps leap-year full years aligned to calendar years", () => {
+    expect(previousIncomeCompareRange("2024-01-01", "2024-12-31")).toEqual({
+      previous_from: "2023-01-01",
+      previous_to: "2023-12-31",
+    });
+    expect(previousIncomeCompareRange("2025-01-01", "2025-12-31")).toEqual({
+      previous_from: "2024-01-01",
+      previous_to: "2024-12-31",
+    });
+  });
+
+  it("keeps equal-span comparison for general custom ranges", () => {
+    expect(previousIncomeCompareRange("2026-07-01", "2026-07-25")).toEqual({
+      previous_from: "2026-06-06",
+      previous_to: "2026-06-30",
+    });
+    expect(previousIncomeCompareRange("2024-01-01", "2024-12-30")).toEqual({
+      previous_from: "2023-01-01",
+      previous_to: "2023-12-31",
+    });
   });
 });
