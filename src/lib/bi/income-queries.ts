@@ -8,6 +8,7 @@ import type {
   BiIncomeOverview,
   BiIncomeTrendRow,
 } from "./income-types";
+import { isFullCalendarYearRange } from "./sales-periods";
 
 function asNumber(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -129,6 +130,24 @@ function previousEqualSpan(from: string, to: string): {
   return { previous_from: iso(prevFromMs), previous_to: iso(prevToMs) };
 }
 
+/** Full calendar years compare to the previous calendar year, including leap years. */
+export function previousIncomeCompareRange(
+  from: string,
+  to: string
+): {
+  previous_from: string;
+  previous_to: string;
+} {
+  if (isFullCalendarYearRange(from, to)) {
+    const year = Number(from.slice(0, 4)) - 1;
+    return {
+      previous_from: `${year}-01-01`,
+      previous_to: `${year}-12-31`,
+    };
+  }
+  return previousEqualSpan(from, to);
+}
+
 function sameCalendarMonth(from: string, to: string): boolean {
   return from.slice(0, 7) === to.slice(0, 7);
 }
@@ -151,7 +170,15 @@ export async function fetchIncomeOverview(
   const branch = params.branch ?? null;
   const includeDaily = sameCalendarMonth(params.from, params.to);
 
-  if (!shouldParallelizeCompare(params.from, params.to)) {
+  const useCalendarYearCompare = isFullCalendarYearRange(
+    params.from,
+    params.to
+  );
+
+  if (
+    !useCalendarYearCompare &&
+    !shouldParallelizeCompare(params.from, params.to)
+  ) {
     const { data, error } = await supabase.rpc("fn_bi_income_overview", {
       p_from: params.from,
       p_to: params.to,
@@ -167,7 +194,7 @@ export async function fetchIncomeOverview(
     return normalizeIncomeOverview(data);
   }
 
-  const prev = previousEqualSpan(params.from, params.to);
+  const prev = previousIncomeCompareRange(params.from, params.to);
   const [currentRes, previousRes] = await Promise.all([
     supabase.rpc("fn_bi_income_overview", {
       p_from: params.from,

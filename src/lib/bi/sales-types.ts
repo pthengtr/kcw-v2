@@ -1,8 +1,8 @@
 export type BiBranchFilter = "ALL" | "HQ" | "SYP" | "ONLINE";
 
-export type BiPeriodPreset = "month" | "ytd" | "custom";
+export type BiPeriodPreset = "month" | "ytd" | "lastYear" | "custom";
 
-export type BiCustomDateMode = "single" | "month" | "range";
+export type BiCustomDateMode = "single" | "month" | "range" | "year";
 
 export type BiSplitRow = {
   key: string;

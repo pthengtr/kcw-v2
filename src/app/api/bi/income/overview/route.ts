@@ -6,6 +6,9 @@ import { BI_PAGE_KEYS } from "@/lib/auth/rbac-pages";
 import { fetchIncomeOverview } from "@/lib/bi/income-queries";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+/** Full-year + previous-year compare can exceed the default serverless limit. */
+export const maxDuration = 60;
+
 const QuerySchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -49,8 +52,14 @@ export async function GET(req: Request) {
     return NextResponse.json({ overview });
   } catch (error) {
     console.error("bi income overview", error);
+    const message = error instanceof Error ? error.message : "";
+    const timedOut = /timeout|canceling statement|57014/i.test(message);
     return NextResponse.json(
-      { error: "โหลดรายงานกำไรขาดทุนไม่สำเร็จ กรุณาลองใหม่" },
+      {
+        error: timedOut
+          ? "โหลดช้าเกินกำหนด ลองรีเฟรชอีกครั้ง หรือเลือกช่วงที่สั้นลง"
+          : "โหลดรายงานกำไรขาดทุนไม่สำเร็จ กรุณาลองใหม่",
+      },
       { status: 500 }
     );
   }

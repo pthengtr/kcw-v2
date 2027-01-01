@@ -64,6 +64,29 @@ export function ytdRangeForYear(year: number, now = new Date()): DateRange {
   return { from, to: today };
 }
 
+/** Previous Bangkok calendar year: 1 Jan – 31 Dec. */
+export function lastCalendarYearRange(now = new Date()): DateRange {
+  const year = Number(bangkokTodayIso(now).slice(0, 4)) - 1;
+  return { from: `${year}-01-01`, to: `${year}-12-31` };
+}
+
+export function isFullCalendarYearRange(from: string, to: string): boolean {
+  if (!/^\d{4}-01-01$/.test(from)) return false;
+  return to === `${from.slice(0, 4)}-12-31`;
+}
+
+/** YTD, last year, or custom year — ranges that span calendar months. */
+export function isYearScalePeriod(
+  preset: BiPeriodPreset,
+  customMode: BiCustomDateMode = "range"
+): boolean {
+  return (
+    preset === "ytd" ||
+    preset === "lastYear" ||
+    (preset === "custom" && customMode === "year")
+  );
+}
+
 export function resolvePeriodRange(
   preset: BiPeriodPreset,
   customFrom?: string,
@@ -82,6 +105,14 @@ export function resolvePeriodRange(
   if (preset === "ytd") {
     const year = ytdYear ?? Number(today.slice(0, 4));
     return ytdRangeForYear(year, now);
+  }
+
+  if (preset === "lastYear") {
+    return lastCalendarYearRange(now);
+  }
+
+  if (customMode === "year") {
+    return ytdRangeForYear(ytdYear ?? Number(today.slice(0, 4)), now);
   }
 
   if (customMode === "month") {
@@ -106,6 +137,8 @@ export function periodLabel(preset: BiPeriodPreset): string {
       return "เดือนนี้";
     case "ytd":
       return "ตั้งแต่ต้นปี";
+    case "lastYear":
+      return "ปีที่แล้ว";
     case "custom":
       return "กำหนดเอง";
   }

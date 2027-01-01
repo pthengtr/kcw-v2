@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   bangkokTodayIso,
+  bangkokYearOptions,
   inclusiveDayCount,
+  isFullCalendarYearRange,
+  lastCalendarYearRange,
   monthRange,
   preferDailyBreakdown,
   preferDailyTrend,
@@ -89,5 +92,58 @@ describe("sales period helpers", () => {
   it("counts inclusive days in a range", () => {
     expect(inclusiveDayCount("2026-07-01", "2026-07-01")).toBe(1);
     expect(inclusiveDayCount("2026-07-01", "2026-07-25")).toBe(25);
+  });
+
+  it("resolves last year as the previous Bangkok calendar year", () => {
+    // 2026-12-31 18:00 UTC = 2027-01-01 01:00 Bangkok
+    const newYearBangkok = new Date("2026-12-31T18:00:00.000Z");
+    expect(bangkokTodayIso(newYearBangkok)).toBe("2027-01-01");
+    expect(lastCalendarYearRange(newYearBangkok)).toEqual({
+      from: "2026-01-01",
+      to: "2026-12-31",
+    });
+    expect(
+      resolvePeriodRange("lastYear", undefined, undefined, newYearBangkok)
+    ).toEqual({
+      from: "2026-01-01",
+      to: "2026-12-31",
+    });
+  });
+
+  it("resolves custom year with current year capped at today", () => {
+    const now = new Date("2026-07-25T03:00:00.000Z");
+    expect(
+      resolvePeriodRange(
+        "custom",
+        undefined,
+        undefined,
+        now,
+        "year",
+        undefined,
+        2026
+      )
+    ).toEqual({ from: "2026-01-01", to: "2026-07-25" });
+    expect(
+      resolvePeriodRange(
+        "custom",
+        undefined,
+        undefined,
+        now,
+        "year",
+        undefined,
+        2025
+      )
+    ).toEqual({ from: "2025-01-01", to: "2025-12-31" });
+    expect(bangkokYearOptions(now)).toEqual([2026, 2025, 2024, 2023]);
+  });
+
+  it("detects full calendar years including leap years", () => {
+    expect(isFullCalendarYearRange("2024-01-01", "2024-12-31")).toBe(true);
+    expect(isFullCalendarYearRange("2025-01-01", "2025-12-31")).toBe(true);
+    expect(isFullCalendarYearRange("2024-01-01", "2024-12-30")).toBe(false);
+    expect(monthRange("2024-02", new Date("2026-07-25T03:00:00.000Z"))).toEqual({
+      from: "2024-02-01",
+      to: "2024-02-29",
+    });
   });
 });

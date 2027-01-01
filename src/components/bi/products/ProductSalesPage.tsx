@@ -33,21 +33,14 @@ import {
   pctChange,
 } from "@/lib/bi/sales-format";
 import {
-  bangkokCurrentMonthIso,
-  bangkokTodayIso,
-  bangkokYearOptions,
   formatThaiDateRange,
-  periodLabel,
   preferDailyBreakdown,
-  resolvePeriodRange,
 } from "@/lib/bi/sales-periods";
-import type {
-  BiBranchFilter,
-  BiCustomDateMode,
-  BiPeriodPreset,
-} from "@/lib/bi/sales-types";
-import { cn } from "@/lib/utils";
+import type { BiBranchFilter } from "@/lib/bi/sales-types";
 import BiLoadingBody from "@/components/bi/BiLoadingBody";
+import BiPeriodFilter, {
+  useBiPeriodFilter,
+} from "@/components/bi/BiPeriodFilter";
 import SalesKpiCard from "@/components/bi/sales/SalesKpiCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -66,8 +59,6 @@ import ProductSalesCompareTable from "./ProductSalesCompareTable";
 import ProductSalesCompareTrendChart from "./ProductSalesCompareTrendChart";
 import ProductSalesDetail from "./ProductSalesDetail";
 import ProductSalesSkuMixPie from "./ProductSalesSkuMixPie";
-
-const PERIODS: BiPeriodPreset[] = ["month", "ytd", "custom"];
 
 function formatMarginPct(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -107,15 +98,9 @@ async function resolveHits(bcodes: string[]): Promise<BiProductSearchHit[]> {
 }
 
 export default function ProductSalesPage() {
-  const [preset, setPreset] = useState<BiPeriodPreset>("month");
-  const [ytdYear, setYtdYear] = useState(() =>
-    Number(bangkokTodayIso().slice(0, 4))
-  );
+  const period = useBiPeriodFilter();
+  const { range } = period;
   const [branch, setBranch] = useState<BiBranchFilter>("ALL");
-  const [customMode, setCustomMode] = useState<BiCustomDateMode>("single");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const [customMonth, setCustomMonth] = useState("");
   const [selected, setSelected] = useState<BiProductSearchHit[]>([]);
   const [reports, setReports] = useState<BiProductSalesOverview[]>([]);
   const [focusedBcode, setFocusedBcode] = useState<string | null>(null);
@@ -123,27 +108,12 @@ export default function ProductSalesPage() {
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
-  const yearOptions = useMemo(() => bangkokYearOptions(), []);
   const selectedBcodes = useMemo(
     () => selected.map((hit) => hit.bcode),
     [selected]
   );
   const selectedKey = selectedBcodes.join(",");
   const isCompare = selected.length > 1;
-
-  const range = useMemo(
-    () =>
-      resolvePeriodRange(
-        preset,
-        customFrom,
-        customTo,
-        new Date(),
-        customMode,
-        customMonth,
-        ytdYear
-      ),
-    [preset, customFrom, customTo, customMode, customMonth, ytdYear]
-  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -248,13 +218,6 @@ export default function ProductSalesPage() {
     void load();
   }, [load, hydrated]);
 
-  useEffect(() => {
-    if (preset !== "custom") return;
-    const today = bangkokTodayIso();
-    setCustomFrom((prev) => prev || today);
-    setCustomTo((prev) => prev || today);
-    setCustomMonth((prev) => prev || bangkokCurrentMonthIso());
-  }, [preset]);
 
   const compareRows = useMemo(() => reports.map(toCompareRow), [reports]);
   const totals = useMemo(
@@ -331,61 +294,25 @@ export default function ProductSalesPage() {
           </Button>
         </div>
 
-        <div className="mt-4 flex flex-col gap-3">
-          <div className="space-y-1.5">
-            <Label>สินค้า (เลือกได้หลายตัว)</Label>
-            <ProductBcodeMultiSelect
-              selected={selected}
-              onChange={setSelected}
-            />
-          </div>
+        <div className="mt-4 space-y-1.5">
+          <Label>สินค้า (เลือกได้หลายตัว)</Label>
+          <ProductBcodeMultiSelect
+            selected={selected}
+            onChange={setSelected}
+          />
+        </div>
 
-          <div className="flex flex-wrap gap-2" role="group" aria-label="ช่วงเวลา">
-            {PERIODS.map((p) => (
-              <Button
-                key={p}
-                type="button"
-                size="sm"
-                variant={preset === p ? "default" : "outline"}
-                className={cn(
-                  preset === p && "bg-slate-800 hover:bg-slate-700"
-                )}
-                onClick={() => setPreset(p)}
-              >
-                {periodLabel(p)}
-              </Button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {preset === "ytd" ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="bi-ps-year">ปี</Label>
-                <Select
-                  value={String(ytdYear)}
-                  onValueChange={(v) => setYtdYear(Number(v))}
-                >
-                  <SelectTrigger id="bi-ps-year" className="w-full">
-                    <SelectValue placeholder="ปี" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {yearOptions.map((year) => (
-                      <SelectItem key={year} value={String(year)}>
-                        {year + 543} ({year})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
-
-            <div className="space-y-1.5">
+        <BiPeriodFilter
+          idPrefix="bi-ps"
+          filter={period}
+          extraFilters={
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="bi-ps-branch">สาขา</Label>
               <Select
                 value={branch}
                 onValueChange={(v) => setBranch(v as BiBranchFilter)}
               >
-                <SelectTrigger id="bi-ps-branch" className="w-full">
+                <SelectTrigger id="bi-ps-branch" className="w-full min-w-0">
                   <SelectValue placeholder="สาขา" />
                 </SelectTrigger>
                 <SelectContent>
@@ -396,73 +323,8 @@ export default function ProductSalesPage() {
                 </SelectContent>
               </Select>
             </div>
-
-            {preset === "custom" ? (
-              <>
-                <div className="space-y-1.5">
-                  <Label htmlFor="bi-ps-custom-mode">รูปแบบวันที่</Label>
-                  <Select
-                    value={customMode}
-                    onValueChange={(v) => setCustomMode(v as BiCustomDateMode)}
-                  >
-                    <SelectTrigger id="bi-ps-custom-mode" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="single">วันเดียว</SelectItem>
-                      <SelectItem value="month">เดือน</SelectItem>
-                      <SelectItem value="range">ช่วงวันที่</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {customMode === "month" ? (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="bi-ps-month">เดือน</Label>
-                    <input
-                      id="bi-ps-month"
-                      type="month"
-                      value={customMonth}
-                      onChange={(e) => setCustomMonth(e.target.value)}
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    />
-                  </div>
-                ) : (
-                  <>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="bi-ps-from">
-                        {customMode === "single" ? "วันที่" : "จากวันที่"}
-                      </Label>
-                      <input
-                        id="bi-ps-from"
-                        type="date"
-                        value={customFrom}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setCustomFrom(value);
-                          if (customMode === "single") setCustomTo(value);
-                        }}
-                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                      />
-                    </div>
-                    {customMode === "range" ? (
-                      <div className="space-y-1.5 sm:col-start-1">
-                        <Label htmlFor="bi-ps-to">ถึงวันที่</Label>
-                        <input
-                          id="bi-ps-to"
-                          type="date"
-                          value={customTo}
-                          onChange={(e) => setCustomTo(e.target.value)}
-                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                        />
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </>
-            ) : null}
-          </div>
-        </div>
+          }
+        />
       </header>
 
       {!selected.length ? (
