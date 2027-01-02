@@ -211,6 +211,21 @@ export function getTigerPayEventTitle(
   }
 }
 
+export const TR_QR_LABEL = "QR โอนบิล TR (K SHOP)";
+
+/** Rows without a category (pre-migration) are plain external transfers. */
+export function externalTransferCategory(
+  value: string | null | undefined
+): "external" | "tr_qr" {
+  return (value ?? "").trim().toLowerCase() === "tr_qr" ? "tr_qr" : "external";
+}
+
+export function formatExternalTransferCategory(
+  value: string | null | undefined
+): string {
+  return externalTransferCategory(value) === "tr_qr" ? TR_QR_LABEL : "โอนนอกระบบ";
+}
+
 export function formatPaymentType(value: string | null | undefined): string {
   const normalized = (value ?? "").trim().toLowerCase();
   switch (normalized) {
@@ -222,6 +237,8 @@ export function formatPaymentType(value: string | null | undefined): string {
       return "Dynamic QR";
     case "external_transfer":
       return "โอนนอกระบบ";
+    case "tr_qr":
+      return TR_QR_LABEL;
     case "withdraw":
       return "ถอนเงินจากเครื่อง";
     default:

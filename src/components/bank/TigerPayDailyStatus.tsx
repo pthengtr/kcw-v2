@@ -12,6 +12,7 @@ import {
   formatBangkokDateTime,
   formatPaymentType,
   tigerPaySlipUrl,
+  TR_QR_LABEL,
 } from "@/lib/bank/tiger-pay-format";
 import {
   TIGER_PAY_DENOMS,
@@ -275,6 +276,22 @@ export default function TigerPayDailyStatus({
             ) : (
               <p className="mt-2 text-sm text-muted-foreground">ไม่มีบิลที่ถูกปัดลงวันนี้</p>
             )}
+          </section>
+
+          <section className="rounded-md border p-3">
+            <div className="text-sm font-semibold">
+              {TR_QR_LABEL} {formatBahtBi(today.trQrIn ?? 0, true)}
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              ชำระแล้ว {formatCount(today.trQrCount ?? 0)} บิล
+              {(today.trQrFlaggedCount ?? 0) > 0
+                ? ` · รอตรวจ ${formatCount(today.trQrFlaggedCount)} รายการ`
+                : ""}
+              {(today.trQrPending ?? []).length > 0
+                ? ` · รอชำระ ${formatCount(today.trQrPending.length)} บิล (ไม่นับในยอด)`
+                : ""}
+              {" — รวมในยอด POS ขอ / เครื่องรับด้านบน ไม่รวมในยอดสุทธิของเครื่อง"}
+            </p>
           </section>
 
           {today.methodMix.length > 0 ? (
