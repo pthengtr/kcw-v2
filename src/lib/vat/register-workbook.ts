@@ -84,6 +84,7 @@ export async function writeVatWorkbook(file: VatWorkbookFile): Promise<Buffer> {
         cell.alignment = { horizontal: "left", vertical: "middle", wrapText: true };
         cell.border = border;
         if (isMoneyColumn(column) && typeof value === "number") cell.numFmt = "#,##0.00";
+        if (column === "เลขผู้เสียภาษี") cell.numFmt = "@";
         if (column === "วันที่" || column === "BILLDATE") cell.numFmt = "dd/mm/yyyy";
       });
     });

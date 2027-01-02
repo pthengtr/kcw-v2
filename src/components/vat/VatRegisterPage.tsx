@@ -79,6 +79,7 @@ import {
   vatReceiptOutstanding,
   vatRegisterCanceled,
   vatRegisterExcludedFromTotals,
+  vatTaxIdReviewLabel,
   vatRegisterInDateRange,
   vatRegisterInUploadDateRange,
   vatRegisterMatchesQuery,
@@ -219,8 +220,25 @@ function vatCell(id: VatRegisterColumnId, row: VatRegisterRow, index: number): R
           <PartyLines row={row} />
         </span>
       );
-    case "taxId":
+    case "taxId": {
+      const review = vatTaxIdReviewLabel(row);
+      if (review) {
+        return (
+          <span className="text-xs font-medium text-amber-700" title={row.tax_id_note ?? undefined}>
+            {review}
+          </span>
+        );
+      }
+      if (row.tax_id_status === "registry") {
+        return (
+          <span className="inline-flex flex-col leading-tight" title={row.tax_id_note ?? undefined}>
+            <span>{row.tax_id}</span>
+            <span className="text-[11px] text-slate-500">จากทะเบียนเจ้าหนี้</span>
+          </span>
+        );
+      }
       return row.tax_id || "—";
+    }
     case "before":
     case "vat":
     case "after": {
@@ -426,6 +444,10 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
     [datedRows]
   );
   const kpis = useMemo(() => summarizeVatRegister(inUseRows), [inUseRows]);
+  const taxReviewRows = useMemo(
+    () => inUseRows.filter((row) => vatTaxIdReviewLabel(row) !== null),
+    [inUseRows]
+  );
   const showPayment =
     selectedSheets === "ALL" ||
     (selectedSheets.size > 0 && [...selectedSheets].some((name) => vatTracksPayment(name)));
@@ -1136,6 +1158,30 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
 
       {tracking ? null : (
       <>
+      {totalsReady && taxReviewRows.length > 0 ? (
+        <details className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <summary className="cursor-pointer">
+            เลขผู้เสียภาษีต้องตรวจกับใบกำกับจริง {taxReviewRows.length} ใบ
+          </summary>
+          <ul className="mt-2 max-h-64 space-y-1 overflow-y-auto">
+            {taxReviewRows.map((row) => (
+              <li key={row.line_key}>
+                <button
+                  type="button"
+                  className="text-left hover:underline"
+                  onClick={() => setSelected(row)}
+                >
+                  <span className="font-medium">{row.display_bill_no || row.bill_no}</span>
+                  {" · "}
+                  {[row.party_code, row.party_name].filter(Boolean).join(" ")}
+                  {" — "}
+                  {vatTaxIdReviewLabel(row)}: {row.tax_id_note}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       <div className="flex flex-col gap-2 md:hidden">
         {loading ? (
           <div className="flex justify-center py-10 text-slate-500">
@@ -1194,6 +1240,9 @@ export default function VatRegisterPage({ readOnly = false }: { readOnly?: boole
                       </p>
                       <BillNumber row={row} />
                       <PartyLines row={row} />
+                      {vatTaxIdReviewLabel(row) ? (
+                        <p className="text-xs font-medium text-amber-700">{vatTaxIdReviewLabel(row)}</p>
+                      ) : null}
                     </div>
                     <p className="shrink-0 text-sm font-medium">{formatBaht(row.after_vat, true)}</p>
                   </div>
@@ -2581,6 +2630,15 @@ function LineDialog({
                   <PartyLines row={row} />
                 </dd>
               </div>
+              {row.tax_id_status ? (
+                <div className="col-span-2">
+                  <dt className="text-slate-500">เลขผู้เสียภาษี</dt>
+                  <dd className={vatTaxIdReviewLabel(row) ? "text-amber-700" : undefined}>
+                    {row.tax_id || vatTaxIdReviewLabel(row)} — {row.tax_id_note}
+                    {vatTaxIdReviewLabel(row) ? " (ตรวจกับใบกำกับจริง)" : ""}
+                  </dd>
+                </div>
+              ) : null}
               {row.remark ? (
                 <div className="col-span-2">
                   <dt className="text-slate-500">หมายเหตุ</dt>

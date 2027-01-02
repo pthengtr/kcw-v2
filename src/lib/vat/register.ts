@@ -189,6 +189,9 @@ export type VatRegisterRow = {
   party_name: string | null;
   party_code: string | null;
   tax_id: string | null;
+  /** Set when a purchase bill had no TAX ID of its own. */
+  tax_id_status?: VatTaxIdStatus | null;
+  tax_id_note?: string | null;
   before_vat: number;
   vat: number;
   after_vat: number;
@@ -256,6 +259,17 @@ export type VatRegisterRow = {
   /** Issued full invoice that replaces this abbreviated TAD. Totals skip the TAD. */
   full_invoice_docno: string | null;
 };
+
+export type VatTaxIdStatus = "registry" | "missing" | "conflict";
+
+/** Label for a purchase TAX ID that accounting must check on the document. */
+export function vatTaxIdReviewLabel(
+  row: Pick<VatRegisterRow, "tax_id_status">
+): string | null {
+  if (row.tax_id_status === "conflict") return "เลขภาษีขัดแย้ง";
+  if (row.tax_id_status === "missing") return "เลขภาษีไม่ครบ";
+  return null;
+}
 
 /** True when the source bill / purchase invoice was cancelled. */
 export function vatRegisterCanceled(
