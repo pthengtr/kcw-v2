@@ -47,6 +47,12 @@ import {
   matchedRefTypeLabelTh,
   normalizeBankMatchedRefType,
 } from "@/lib/bank/match-status";
+import { applyLoanPatchRules } from "@/lib/bank/statement-line-patch";
+import {
+  loanRefType,
+  parseLoanSplit,
+  stripLoanSplitLine,
+} from "@/lib/bank/statement-report-format";
 
 const REF_TYPE_NONE = "__none__";
 
@@ -232,6 +238,11 @@ function formatConfidence(value: number | null | undefined) {
 
 function formatMatchedRef(row: StatementLineRow) {
   if (!row.matched_ref_type && !row.matched_ref_id) return "";
+  if (loanRefType(row.matched_ref_type)) {
+    return [matchedRefTypeLabelTh(row.matched_ref_type ?? ""), row.matched_ref_id]
+      .filter(Boolean)
+      .join(": ");
+  }
   if (row.matched_ref_type && row.matched_ref_id) {
     return `${row.matched_ref_type}:${row.matched_ref_id}`;
   }
@@ -362,6 +373,8 @@ export default function StatementLinesTab({
   const [editReportRemark, setEditReportRemark] = useState("");
   const [editRefType, setEditRefType] = useState("");
   const [editRefId, setEditRefId] = useState("");
+  const [editPrincipal, setEditPrincipal] = useState("");
+  const [editInterest, setEditInterest] = useState("");
   const [savingMatch, setSavingMatch] = useState(false);
   const [saveMatchError, setSaveMatchError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -550,6 +563,28 @@ export default function StatementLinesTab({
     // Also refresh when the page refresh button fires (`refreshToken`).
   }, [canFetch, accountNo, month, direction, refreshToken]);
 
+  function loadLoanFields(row: StatementLineRow) {
+    const split =
+      loanRefType(row.matched_ref_type) === "loan_repayment"
+        ? parseLoanSplit(row.match_notes, row.amount)
+        : null;
+    setEditPrincipal(split ? String(split.principal) : "");
+    setEditInterest(split ? String(split.interest) : "");
+    if (split) setEditNotes(stripLoanSplitLine(row.match_notes));
+  }
+
+  function changeRefType(next: string) {
+    if (loanRefType(next) && !loanRefType(editRefType) && selected?.matched_ref_type !== next) {
+      // Drop the previous match's reason/bill so it is not saved as loan details.
+      if (selected?.match_reason && editReason === selected.match_reason) setEditReason("");
+      if (selected?.matched_ref_id && editRefId === selected.matched_ref_id) setEditRefId("");
+      if (selected?.match_notes && editNotes === selected.match_notes) setEditNotes("");
+    }
+    setEditRefType(next);
+  }
+
+  const editLoanType = loanRefType(editRefType);
+
   async function openRaw(row: StatementLineRow) {
     setSelected(row);
     setSelectedRawJson(null);
@@ -562,6 +597,7 @@ export default function StatementLinesTab({
         ""
     );
     setEditRefId(row.matched_ref_id ?? "");
+    loadLoanFields(row);
     setSaveMatchError(null);
     setOpen(true);
     try {
@@ -591,6 +627,7 @@ export default function StatementLinesTab({
         setEditReportRemark(next.report_remark ?? "");
         setEditRefType(next.matched_ref_type ?? "");
         setEditRefId(next.matched_ref_id ?? "");
+        loadLoanFields(next);
         setSelectedRawJson(data.row.raw_json ?? null);
       }
     } catch {
@@ -600,12 +637,41 @@ export default function StatementLinesTab({
 
   async function saveMatchUpdate(nextStatus?: string) {
     if (!selected) return;
-    const status = nextStatus ?? selected.match_status;
-    if (!canOperatorTransitionMatchStatus(selected.match_status, status)) {
+    let status = nextStatus ?? selected.match_status;
+    // Loan rows must leave the agent queue so they are never overwritten.
+    if (editLoanType && !nextStatus && !["manual", "resolved", "ignored"].includes(status)) {
+      status = "manual";
+    }
+    const loanOverride =
+      editLoanType !== null && selected.match_status === "matched" && status === "manual";
+    if (!loanOverride && !canOperatorTransitionMatchStatus(selected.match_status, status)) {
       setSaveMatchError(
         `เปลี่ยนสถานะจาก ${matchStatusLabel(selected.match_status)} เป็น ${matchStatusLabel(status)} ไม่ได้`
       );
       return;
+    }
+
+    const requeue = status === "pending" && selected.match_status !== "pending";
+    const loanBody =
+      editLoanType === "loan_repayment" && editPrincipal.trim() && editInterest.trim()
+        ? { loan_principal: Number(editPrincipal), loan_interest: Number(editInterest) }
+        : {};
+    if (editLoanType && !requeue) {
+      const loanError = applyLoanPatchRules(
+        selected,
+        {
+          match_status: status,
+          match_reason: editReason,
+          match_notes: stripLoanSplitLine(editNotes),
+          matched_ref_type: editLoanType,
+          matched_ref_id: editRefId,
+        },
+        loanBody
+      );
+      if (loanError) {
+        setSaveMatchError(loanError);
+        return;
+      }
     }
 
     setSavingMatch(true);
@@ -633,6 +699,7 @@ export default function StatementLinesTab({
             : null,
           matched_ref_type: editRefType.trim() ? editRefType.trim() : null,
           matched_ref_id: editRefId.trim() ? editRefId.trim() : null,
+          ...loanBody,
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -652,6 +719,7 @@ export default function StatementLinesTab({
         setEditReportRemark(updated.report_remark ?? "");
         setEditRefType(updated.matched_ref_type ?? "");
         setEditRefId(updated.matched_ref_id ?? "");
+        loadLoanFields(updated);
       }
     } catch (e) {
       setSaveMatchError(e instanceof Error ? e.message : String(e));
@@ -1197,7 +1265,11 @@ export default function StatementLinesTab({
                       <Input
                         value={editReason}
                         onChange={(e) => setEditReason(e.target.value)}
-                        placeholder="เช่น จับคู่ด้วยมือจากใบสำคัญ P69…"
+                        placeholder={
+                          editLoanType
+                            ? "เช่น ให้กู้ยืมตามสัญญา (ชื่อผู้กู้)"
+                            : "เช่น จับคู่ด้วยมือจากใบสำคัญ P69…"
+                        }
                         disabled={savingMatch}
                       />
                     </div>
@@ -1208,7 +1280,7 @@ export default function StatementLinesTab({
                       <Select
                         value={editRefType || REF_TYPE_NONE}
                         onValueChange={(v) =>
-                          setEditRefType(v === REF_TYPE_NONE ? "" : v)
+                          changeRefType(v === REF_TYPE_NONE ? "" : v)
                         }
                         disabled={savingMatch}
                       >
@@ -1254,25 +1326,83 @@ export default function StatementLinesTab({
                   </div>
                   <div>
                     <div className="text-xs text-muted-foreground mb-1">
-                      รหัสอ้างอิง
+                      {editLoanType ? "รหัสอ้างอิงสัญญา" : "รหัสอ้างอิง"}
                     </div>
                     <Textarea
                       value={editRefId}
                       onChange={(e) => setEditRefId(e.target.value)}
-                      placeholder="เลขใบ คั่นด้วยจุลภาค เช่น RV6905-001,RV6905-002"
+                      placeholder={
+                        editLoanType
+                          ? "เลขที่หรือรหัสอ้างอิงสัญญากู้ยืม"
+                          : "เลขใบ คั่นด้วยจุลภาค เช่น RV6905-001,RV6905-002"
+                      }
                       rows={3}
                       disabled={savingMatch}
                       className="font-mono text-xs"
                     />
                   </div>
+                  {editLoanType ? (
+                    <div className="grid gap-2 rounded-md border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
+                      <p>
+                        เงินต้นบันทึกเป็นลูกหนี้เงินให้กู้ยืม แสดงแยกหมวดในกระแสเงินสด
+                        ไม่กระทบกำไรขาดทุน VAT หรือ AP/AR และไม่สร้าง PV
+                      </p>
+                      {editLoanType === "loan_repayment" ? (
+                        <>
+                          <p>
+                            ยอดเงินเข้า{" "}
+                            {Number(selected.amount).toLocaleString("th-TH", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}{" "}
+                            บาท — แยกเงินต้นและดอกเบี้ยให้รวมเท่ากับยอดนี้ (ใส่ 0
+                            ถ้าไม่มีดอกเบี้ย ถ้าเป็นดอกเบี้ยทั้งหมดให้เลือกประเภทดอกเบี้ยรับ)
+                          </p>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <label className="grid gap-1">
+                              เงินต้น (บาท)
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                className="bg-white"
+                                value={editPrincipal}
+                                onChange={(e) => setEditPrincipal(e.target.value)}
+                                disabled={savingMatch}
+                              />
+                            </label>
+                            <label className="grid gap-1">
+                              ดอกเบี้ยรับ (บาท)
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                className="bg-white"
+                                value={editInterest}
+                                onChange={(e) => setEditInterest(e.target.value)}
+                                disabled={savingMatch}
+                              />
+                            </label>
+                          </div>
+                        </>
+                      ) : null}
+                      <p>
+                        หน้านี้ยังแนบไฟล์ไม่ได้ ให้ใส่ลิงก์หรือที่เก็บหลักฐานสัญญา/สลิปในช่องด้านล่าง
+                      </p>
+                    </div>
+                  ) : null}
                   <div>
                     <div className="text-xs text-muted-foreground mb-1">
-                      รายละเอียดการจับคู่
+                      {editLoanType ? "หลักฐานสัญญา/สลิป และรายละเอียด" : "รายละเอียดการจับคู่"}
                     </div>
                     <Textarea
                       value={editNotes}
                       onChange={(e) => setEditNotes(e.target.value)}
-                      placeholder="รายละเอียดให้เจ้าหน้าที่อ่าน (ไม่ขึ้นในรายงาน)"
+                      placeholder={
+                        editLoanType
+                          ? "ลิงก์หรือที่เก็บสัญญาและสลิปโอนเงิน (ไม่ขึ้นในรายงาน)"
+                          : "รายละเอียดให้เจ้าหน้าที่อ่าน (ไม่ขึ้นในรายงาน)"
+                      }
                       rows={3}
                       disabled={savingMatch}
                     />
@@ -1319,7 +1449,8 @@ export default function StatementLinesTab({
                     {canOperatorTransitionMatchStatus(
                       selected.match_status,
                       "manual"
-                    ) ? (
+                    ) ||
+                    (editLoanType && selected.match_status === "matched") ? (
                       <Button
                         type="button"
                         disabled={savingMatch}

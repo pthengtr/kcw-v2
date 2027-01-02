@@ -187,6 +187,7 @@ New features almost never need new queue tables — only new `job_type` values a
 - Monthly report Edge Function **skips** `match_status = ignored` rows.
 - Cashflow BI (`fn_bi_cashflow_overview`) also **excludes** `ignored` by default (`p_include_ignored` / `?include_ignored=true` to include).
 - Operator workflow in `/bank-statement-sync` Statement Lines: review results, edit reason/notes; `review` → `resolved` or `ignored`; leftovers → `manual` (requires `matched_ref_type` for BI bucketing); CSV export from filters.
+- Loan principal: `loan_given` (out) and `loan_repayment` (in) are operator-only (`manual`/`resolved`), need a reason and contract ref in `matched_ref_id`. Repayments store an explicit principal/interest split on the first line of `match_notes`. `applyLoanCashflow` in `src/lib/bi/cashflow-queries.ts` moves them out of the RPC's "other" bucket into separate report lines. Coordination: any external copy of the matcher prompts must pick up the "Loan principal" section, and the `generate-bank-statement-report` Edge Function must be redeployed for the new Excel labels.
 - Status SQL: [`bi/sql/alter_bank_statement_lines_match_workflow.sql`](./bi/sql/alter_bank_statement_lines_match_workflow.sql).
 
 ### Do / don’t

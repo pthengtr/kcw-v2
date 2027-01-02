@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { matchedRefTypeLabelTh } from "@/lib/bank/match-status";
+import { loanRefType, parseLoanSplit } from "@/lib/bank/statement-report-format";
+
 import type {
   BiCashflowAccountOption,
   BiCashflowAccountRow,
@@ -396,6 +399,135 @@ export function normalizeCashflowOverview(raw: unknown): BiCashflowOverview {
   };
 }
 
+export type CashflowLoanRow = {
+  txn_date: string;
+  amount: number | string;
+  direction: string;
+  match_status: string | null;
+  matched_ref_type: string | null;
+  match_notes: string | null;
+};
+
+const roundMoney = (n: number) => Math.round(n * 100) / 100;
+
+function insertBeforeNet<T extends { key: string }>(rows: T[], added: T[]): T[] {
+  const idx = rows.findIndex((r) => r.key === "net_cash");
+  return idx < 0
+    ? [...rows, ...added]
+    : [...rows.slice(0, idx), ...added, ...rows.slice(idx)];
+}
+
+/**
+ * The RPC leaves loan types in other_in/other_out. Move principal into its own
+ * report lines and any split interest into interest_income. Gross totals are
+ * untouched, so nothing is lost or counted twice.
+ */
+export function applyLoanCashflow(
+  overview: BiCashflowOverview,
+  rows: CashflowLoanRow[]
+): BiCashflowOverview {
+  const out = { key: "loan_given_out", label: matchedRefTypeLabelTh("loan_given"), kind: "out" as const };
+  const inn = { key: "loan_repayment_in", label: matchedRefTypeLabelTh("loan_repayment"), kind: "in" as const };
+  const zero = () => Object.fromEntries(overview.month_columns.map((m) => [m, 0]));
+  const buckets = {
+    out: { total: 0, count: 0, months: zero() as Record<string, number> },
+    in: { total: 0, count: 0, months: zero() as Record<string, number> },
+  };
+  let interest = 0;
+  let interestCount = 0;
+
+  for (const row of rows) {
+    const type = loanRefType(row.matched_ref_type);
+    const amount = asNumber(row.amount);
+    let principal: number;
+    let bucket: typeof buckets.out;
+    if (type === "loan_given" && row.direction === "out") {
+      principal = amount;
+      bucket = buckets.out;
+    } else if (type === "loan_repayment" && row.direction === "in") {
+      const split = parseLoanSplit(row.match_notes, amount);
+      if (!split) continue; // Never assume the whole amount is principal.
+      principal = split.principal;
+      bucket = buckets.in;
+      if (split.interest > 0 && row.match_status !== "ignored") {
+        interest = roundMoney(interest + split.interest);
+        interestCount += 1;
+      }
+    } else continue;
+    const month = row.txn_date.slice(0, 7);
+    bucket.total = roundMoney(bucket.total + principal);
+    bucket.count += 1;
+    bucket.months[month] = roundMoney((bucket.months[month] ?? 0) + principal);
+  }
+
+  const net = roundMoney(buckets.in.total - buckets.out.total);
+  const r = overview.report;
+  const report: BiCashflowReport = {
+    ...r,
+    loan_given_out: buckets.out.total,
+    loan_repayment_in: buckets.in.total,
+    net_cash: roundMoney(r.net_cash + net),
+    other_in: roundMoney(r.other_in - buckets.in.total),
+    other_out: roundMoney(r.other_out - buckets.out.total),
+    other_count: r.other_count - buckets.in.count - buckets.out.count,
+    lines: insertBeforeNet(
+      r.lines.map((l) => (l.key === "net_cash" ? { ...l, amount: roundMoney(l.amount + net) } : l)),
+      [
+        { ...inn, amount: buckets.in.total, line_count: buckets.in.count },
+        { ...out, amount: buckets.out.total, line_count: buckets.out.count },
+      ]
+    ),
+  };
+
+  const report_by_month =
+    overview.report_by_month.length === 0
+      ? []
+      : insertBeforeNet(
+          overview.report_by_month.map((row) =>
+            row.key !== "net_cash"
+              ? row
+              : {
+                  ...row,
+                  total: roundMoney(row.total + net),
+                  months: Object.fromEntries(
+                    Object.entries(row.months).map(([m, v]) => [
+                      m,
+                      roundMoney(v + (buckets.in.months[m] ?? 0) - (buckets.out.months[m] ?? 0)),
+                    ])
+                  ),
+                }
+          ),
+          [
+            { ...inn, total: buckets.in.total, months: buckets.in.months },
+            { ...out, total: buckets.out.total, months: buckets.out.months },
+          ]
+        );
+
+  const by_category = overview.by_category.map((c) => {
+    const type = loanRefType(c.key);
+    if (!type) return { ...c };
+    const moved = type === "loan_repayment" ? interest : 0;
+    return {
+      ...c,
+      label: matchedRefTypeLabelTh(type),
+      inflow: roundMoney(c.inflow - moved),
+      net: roundMoney(c.net - moved),
+    };
+  });
+  if (interest > 0) {
+    let target = by_category.find((c) => c.key === "interest_income");
+    if (!target) {
+      target = { key: "interest_income", label: matchedRefTypeLabelTh("interest_income"), inflow: 0, outflow: 0, net: 0, line_count: 0 };
+      by_category.push(target);
+    }
+    target.inflow = roundMoney(target.inflow + interest);
+    target.net = roundMoney(target.net + interest);
+    target.line_count += interestCount;
+  }
+
+  return { ...overview, report, report_by_month, by_category };
+}
+
 export async function fetchCashflowOverview(
   supabase: SupabaseClient,
   params: {
@@ -418,5 +550,33 @@ export async function fetchCashflowOverview(
     throw new Error(error.message || "Unable to load cashflow overview");
   }
 
-  return normalizeCashflowOverview(data);
+  const overview = normalizeCashflowOverview(data);
+  if (!overview.include_ignored && !overview.by_category.some((c) => loanRefType(c.key))) {
+    return overview;
+  }
+
+  const loanRows: CashflowLoanRow[] = [];
+  const pageSize = 1000;
+  for (let start = 0; ; start += pageSize) {
+    let query = supabase
+      .schema("bank")
+      .from("statement_lines")
+      .select("txn_date, amount, direction, match_status, matched_ref_type, match_notes")
+      .in("matched_ref_type", ["loan_given", "loan_repayment"])
+      .gte("txn_date", params.from)
+      .lte("txn_date", params.to)
+      .order("id", { ascending: true })
+      .range(start, start + pageSize - 1);
+    const account = params.accountNo?.trim();
+    if (account) query = query.eq("account_no", account);
+    if (!params.includeIgnored) query = query.neq("match_status", "ignored");
+    const { data: page, error: loanError } = await query;
+    if (loanError) {
+      throw new Error(loanError.message || "Unable to load loan cashflow");
+    }
+    const chunk = (page ?? []) as CashflowLoanRow[];
+    loanRows.push(...chunk);
+    if (chunk.length < pageSize) break;
+  }
+  return loanRows.length ? applyLoanCashflow(overview, loanRows) : overview;
 }

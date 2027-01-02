@@ -96,6 +96,8 @@ export type BiCashflowReport = {
   supplier_out: number;
   payroll_out: number;
   opex_out: number;
+  loan_given_out?: number;
+  loan_repayment_in?: number;
   net_cash: number;
   ending_cash: number;
   forecast_30d: number;

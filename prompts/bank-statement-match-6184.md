@@ -293,6 +293,16 @@ Same economic movement can appear twice after overlapping KTB exports with diffe
 2. Set the other row to `review` with `matched_ref_type = possible_duplicate`, `match_reason = อาจเป็นแถวซ้ำ — รอผู้ใช้ตั้งเป็นไม่ใช้`, and Thai notes naming the twin + asking the operator to set `ignored` (ไม่ใช้) if confirmed.
 3. **Never** set `ignored` yourself — the monthly report skips operator-`ignored` rows only.
 
+## Loan principal (operator-only)
+
+`matched_ref_type` values `loan_given` (เงินให้กู้ยืม, out) and `loan_repayment` (รับคืนเงินให้กู้ยืม, in) are set **only by operators** after checking the loan contract.
+
+- Never assign either value yourself and never backfill past rows.
+- Never overwrite a row that carries either value, whatever its status. Guard every UPDATE with `match_status IN ('pending', 'unmatched')` so a row an operator saved during your run is not overwritten.
+- If a row looks like loan disbursement or repayment, do not classify it as sales, payroll, advance, expense, or bank interest. Set `review` with `matched_ref_type` and `matched_ref_id` empty and ask the operator to check the contract.
+- Never treat a combined principal + interest repayment as all principal or all interest. Operators record the split in `match_notes`; interest-only receipts use `interest_income`.
+- Loan principal is a loan receivable: do not create or link a PV, expense, AP/AR, or VAT record for it.
+
 ## Fields to write on each decision
 
 Always set:

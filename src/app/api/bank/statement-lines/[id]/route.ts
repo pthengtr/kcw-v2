@@ -12,7 +12,9 @@ import {
   canOperatorTransitionMatchStatus,
   operatorMatchBy,
 } from "@/lib/bank/match-status";
+import { loanRefType } from "@/lib/bank/statement-report-format";
 import {
+  applyLoanPatchRules,
   statementLinePatchError,
   statementLinePatchSchema,
 } from "@/lib/bank/statement-line-patch";
@@ -91,7 +93,7 @@ export async function PATCH(
     .schema("bank")
     .from("statement_lines")
     .select(
-      "id, match_status, match_reason, match_notes, report_remark, matched_ref_type, matched_ref_id"
+      "id, amount, direction, match_status, match_reason, match_notes, report_remark, matched_ref_type, matched_ref_id"
     )
     .eq("id", id)
     .maybeSingle();
@@ -115,7 +117,12 @@ export async function PATCH(
   }
 
   const nextStatus = parsed.data.match_status ?? currentStatus;
-  if (!canOperatorTransitionMatchStatus(currentStatus, nextStatus)) {
+  // Operators may correct an agent match directly into a loan type.
+  const loanOverride =
+    currentStatus === "matched" &&
+    nextStatus === "manual" &&
+    loanRefType(parsed.data.matched_ref_type) !== null;
+  if (!loanOverride && !canOperatorTransitionMatchStatus(currentStatus, nextStatus)) {
     return NextResponse.json(
       {
         error: `เปลี่ยนสถานะจาก ${currentStatus} เป็น ${nextStatus} ไม่ได้`,
@@ -197,6 +204,13 @@ export async function PATCH(
       },
       { status: 400 }
     );
+  }
+
+  if (!requeueForAgent) {
+    const loanError = applyLoanPatchRules(existing, patch, parsed.data);
+    if (loanError) {
+      return NextResponse.json({ error: loanError }, { status: 400 });
+    }
   }
 
   const { data, error } = await supabase
