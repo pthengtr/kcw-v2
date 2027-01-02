@@ -2,6 +2,7 @@ import {
   VAT_MISSING_TAX_INVOICE_NO,
   vatDocumentDate,
   vatRegisterCanceled,
+  vatTaxIdReviewLabel,
   vatTaxPeriodMonth,
   type VatRegisterRow,
   type VatRegisterSide,
@@ -262,10 +263,14 @@ function bookLines(
       const documentDate = vatDocumentDate(row);
       const taxMonth = vatTaxPeriodMonth(row);
       const baseRemark = replacedByTo ? `อ้างอิง ${toRef}` : (row.remark ?? "").trim();
-      const remark =
+      const periodRemark =
         taxMonth && documentDate.slice(0, 7) !== taxMonth
           ? [baseRemark, `งวดภาษี ${taxMonth}`].filter(Boolean).join(" · ")
           : baseRemark;
+      const taxReview = canceled ? null : vatTaxIdReviewLabel(row);
+      const remark = taxReview
+        ? [periodRemark, `ตรวจ${taxReview}`].filter(Boolean).join(" · ")
+        : periodRemark;
       return {
         dateIso: documentDate,
         rawBill: row.bill_no,

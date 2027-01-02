@@ -6,6 +6,7 @@ import { creditorIdentity } from "@/lib/po/creditor";
 import { bangkokTodayIso } from "@/lib/bi/sales-periods";
 
 import { displayInvoiceCount } from "./generated-bill";
+import { loadPurchaseTaxIds } from "./purchase-tax-id";
 import {
   applyIssuedFullInvoices,
   applyPurchaseCreditNoteDates,
@@ -155,6 +156,7 @@ export async function fetchVatRegister(
   if (!Array.isArray(data)) return { rows: [], incomplete: false };
 
   const rows = (data as Record<string, unknown>[]).map(mapVatRegisterRow);
+  const taxIds = loadPurchaseTaxIds(supabase, rows);
   const withCanceled = await attachCanceledFlags(
     supabase,
     rows,
@@ -167,15 +169,15 @@ export async function fetchVatRegister(
     input.monthStart,
     monthEndIso(input.monthStart)
   );
+  const withTaxIds = (await taxIds)(withCreditors);
   const withDocumentDates = await attachPurchaseCreditNoteDates(
     supabase,
-    withCreditors
+    withTaxIds.rows
   );
   const withInvoices = await attachFullInvoices(supabase, withDocumentDates);
-  const { rows: enriched, incomplete } = await attachExpenseImages(
-    supabase,
-    withInvoices
-  );
+  const expense = await attachExpenseImages(supabase, withInvoices);
+  const enriched = expense.rows;
+  const incomplete = expense.incomplete || withTaxIds.failed;
   if (basis !== "accounting") return { rows: enriched, incomplete };
   // After TAD↔TO enrich, accounting_month may move to the TAD bill month.
   // Purchase lines still need a tax invoice (upload / online fee / picked image).
@@ -212,6 +214,7 @@ export async function fetchVatRegisterRange(
   if (!Array.isArray(data)) return [];
 
   const rows = (data as Record<string, unknown>[]).map(mapVatRegisterRow);
+  const taxIds = loadPurchaseTaxIds(supabase, rows);
   const withCanceled = await attachCanceledFlags(
     supabase,
     rows,
@@ -224,9 +227,10 @@ export async function fetchVatRegisterRange(
     input.from,
     input.to
   );
+  const withTaxIds = (await taxIds)(withCreditors);
   const withDocumentDates = await attachPurchaseCreditNoteDates(
     supabase,
-    withCreditors
+    withTaxIds.rows
   );
   const withInvoices = await attachFullInvoices(supabase, withDocumentDates);
   const { rows: enriched } = await attachExpenseImages(supabase, withInvoices);
