@@ -16,11 +16,16 @@ import {
   type Column,
 } from "@/components/bank/ServerPagedTable";
 import {
+  externalTransferCategory,
   formatBaht,
+  formatExternalTransferCategory,
   formatBangkokDateTime,
   isExternalTransferFlagged,
 } from "@/lib/bank/tiger-pay-format";
-import type { TigerPayExternalTransfer } from "@/lib/bank/tiger-pay-types";
+import type {
+  TigerPayExternalTransfer,
+  TigerPayExternalTransferCategoryFilter,
+} from "@/lib/bank/tiger-pay-types";
 
 type Row = TigerPayExternalTransfer & { slip_url?: string | null };
 
@@ -28,6 +33,28 @@ function warnings(row: Row): string[] {
   return Array.isArray(row.ai_warnings)
     ? row.ai_warnings.filter((w): w is string => typeof w === "string")
     : [];
+}
+
+const CATEGORY_FILTERS: TigerPayExternalTransferCategoryFilter[] = [
+  "all",
+  "external",
+  "tr_qr",
+];
+
+function CategoryBadge({ row }: { row: Row }) {
+  const isTrQr = externalTransferCategory(row.category) === "tr_qr";
+  return (
+    <Badge
+      variant="outline"
+      className={
+        isTrQr
+          ? "whitespace-nowrap border-teal-200 bg-teal-50 text-teal-800"
+          : "whitespace-nowrap border-slate-200 bg-slate-50 text-slate-700"
+      }
+    >
+      {formatExternalTransferCategory(row.category)}
+    </Badge>
+  );
 }
 
 function TransferBadge({ row }: { row: Row }) {
@@ -76,8 +103,8 @@ function TransferDetail({
         {row ? (
           <>
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                โอนนอกระบบ · {row.pos_bill_number}
+              <DialogTitle className="flex flex-wrap items-center gap-2">
+                {formatExternalTransferCategory(row.category)} · {row.pos_bill_number}
                 <TransferBadge row={row} />
               </DialogTitle>
             </DialogHeader>
@@ -93,6 +120,7 @@ function TransferDetail({
                 label="บันทึกโดย"
                 value={`${row.submitted_by_name ?? row.submitted_by ?? "—"} · ${formatBangkokDateTime(row.created_at)}`}
               />
+              {row.tr_qr_id ? <DetailRow label="รหัส QR" value={row.tr_qr_id} /> : null}
               {row.note ? <DetailRow label="หมายเหตุ" value={row.note} /> : null}
               {row.status === "cancelled" ? (
                 <DetailRow
@@ -135,6 +163,8 @@ export default function TigerPayExternalTransferTab({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [flagged, setFlagged] = useState(false);
+  const [category, setCategory] =
+    useState<TigerPayExternalTransferCategoryFilter>("all");
 
   const [rows, setRows] = useState<Row[]>([]);
   const [count, setCount] = useState<number | null>(null);
@@ -154,6 +184,7 @@ export default function TigerPayExternalTransferTab({
         if (from) params.set("from", from);
         if (to) params.set("to", to);
         if (flagged) params.set("flagged", "true");
+        if (category !== "all") params.set("category", category);
         params.set("limit", String(limit));
         params.set("offset", String(offset));
         const res = await fetch(
@@ -176,7 +207,7 @@ export default function TigerPayExternalTransferTab({
         setLoading(false);
       }
     },
-    [search, from, to, flagged, limit, offset]
+    [search, from, to, flagged, category, limit, offset]
   );
 
   useEffect(() => {
@@ -196,6 +227,7 @@ export default function TigerPayExternalTransferTab({
     setFrom("");
     setTo("");
     setFlagged(false);
+    setCategory("all");
     setOffset(0);
   }
 
@@ -205,6 +237,11 @@ export default function TigerPayExternalTransferTab({
         key: "status",
         header: "สถานะ",
         render: (r) => <TransferBadge row={r} />,
+      },
+      {
+        key: "category",
+        header: "ประเภท",
+        render: (r) => <CategoryBadge row={r} />,
       },
       {
         key: "created_at",
@@ -288,6 +325,24 @@ export default function TigerPayExternalTransferTab({
             />
             เฉพาะรอตรวจ (ยอดไม่ตรง / AI อ่านไม่ได้)
           </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="ประเภท">
+          <span className="text-xs text-muted-foreground">ประเภท</span>
+          {CATEGORY_FILTERS.map((value) => (
+            <Button
+              key={value}
+              type="button"
+              size="sm"
+              variant={category === value ? "default" : "outline"}
+              aria-pressed={category === value}
+              onClick={() => {
+                setOffset(0);
+                setCategory(value);
+              }}
+            >
+              {value === "all" ? "ทั้งหมด" : formatExternalTransferCategory(value)}
+            </Button>
+          ))}
         </div>
         <div className="flex gap-2">
           <Button type="button" onClick={applySearch}>

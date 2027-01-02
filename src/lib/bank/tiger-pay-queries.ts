@@ -11,13 +11,16 @@ import {
   type TigerPayKbankQrMonth,
   type TigerPayWithdrawRow,
 } from "@/lib/bank/tiger-pay-daily";
-import { isNumericSearch } from "@/lib/bank/tiger-pay-format";
+import { externalTransferCategory, isNumericSearch } from "@/lib/bank/tiger-pay-format";
 import {
   KNOWN_PAYMENT_TYPES,
   KNOWN_STATUSES,
   PENDING_STATUSES,
   TIGER_PAY_EVENT_COLUMNS,
+  TIGER_PAY_EXTERNAL_TRANSFER_CATEGORY_COLUMNS,
   TIGER_PAY_EXTERNAL_TRANSFER_COLUMNS,
+  TIGER_PAY_TR_TRANSFER_QR_COLUMNS,
+  type TigerPayTrTransferQr,
   TIGER_PAY_LIST_COLUMNS,
   TIGER_PAY_TRANSACTION_COLUMNS,
   type TigerPayExternalTransfer,
@@ -745,22 +748,74 @@ export async function getTigerPayWithdrawalsForWindow(
   return ((data ?? []) as unknown) as TigerPayWithdrawRow[];
 }
 
+type PostgrestErrorLike = { code?: string; message?: string };
+
+/** Pre-migration schema: external_transfer has no category / tr_qr_id yet. */
+function isMissingCategoryColumn(error: PostgrestErrorLike | null): boolean {
+  if (!error) return false;
+  const message = error.message ?? "";
+  if (!/category|tr_qr_id/i.test(message)) return false;
+  return (
+    error.code === "42703" ||
+    error.code === "PGRST204" ||
+    /does not exist|could not find/i.test(message)
+  );
+}
+
+function isMissingTrQrTable(error: PostgrestErrorLike): boolean {
+  if (error.code === "42P01" || error.code === "PGRST205") return true;
+  const message = error.message ?? "";
+  return (
+    /tr_transfer_qr/i.test(message) &&
+    /does not exist|could not find the table/i.test(message) &&
+    error.code !== "42703"
+  );
+}
+
+const EXTERNAL_TRANSFER_WINDOW_COLUMNS =
+  "id,pos_bill_number,bill_amount,slip_amount,amount_match,ai_status,slip_path,status,submitted_by_name,created_at";
+
 export async function getTigerPayExternalTransfersForWindow(
   supabase: SupabaseClient,
   input: { fromIso: string; toIso: string }
 ): Promise<TigerPayExternalTransferRow[]> {
+  const run = (columns: string) =>
+    tigerPay(supabase)
+      .from("external_transfer")
+      .select(columns)
+      .eq("status", "recorded")
+      .gte("created_at", input.fromIso)
+      .lt("created_at", input.toIso)
+      .order("created_at", { ascending: false })
+      .limit(1000);
+  let { data, error } = await run(
+    `${EXTERNAL_TRANSFER_WINDOW_COLUMNS},${TIGER_PAY_EXTERNAL_TRANSFER_CATEGORY_COLUMNS}`
+  );
+  if (isMissingCategoryColumn(error)) {
+    ({ data, error } = await run(EXTERNAL_TRANSFER_WINDOW_COLUMNS));
+  }
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as unknown) as TigerPayExternalTransferRow[];
+}
+
+/** Pending TR K SHOP QRs created in the window. [] before the migration. */
+export async function getTigerPayPendingTrQrForWindow(
+  supabase: SupabaseClient,
+  input: { fromIso: string; toIso: string }
+): Promise<TigerPayTrTransferQr[]> {
   const { data, error } = await tigerPay(supabase)
-    .from("external_transfer")
-    .select(
-      "id,pos_bill_number,bill_amount,slip_amount,amount_match,ai_status,slip_path,status,submitted_by_name,created_at"
-    )
-    .eq("status", "recorded")
+    .from("tr_transfer_qr")
+    .select(TIGER_PAY_TR_TRANSFER_QR_COLUMNS)
+    .eq("status", "pending")
     .gte("created_at", input.fromIso)
     .lt("created_at", input.toIso)
     .order("created_at", { ascending: false })
     .limit(1000);
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as unknown) as TigerPayExternalTransferRow[];
+  if (error) {
+    if (isMissingTrQrTable(error)) return [];
+    throw new Error(error.message);
+  }
+  return ((data ?? []) as unknown) as TigerPayTrTransferQr[];
 }
 
 function bangkokDayStartIso(day: string): string {
@@ -774,50 +829,68 @@ export async function searchTigerPayExternalTransfers(
   const page = Math.max(1, input.page ?? 1);
   const pageSize = Math.min(200, Math.max(1, input.pageSize ?? 50));
   const offset = (page - 1) * pageSize;
+  const category = input.category && input.category !== "all" ? input.category : null;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let query: any = tigerPay(supabase)
-    .from("external_transfer")
-    .select(TIGER_PAY_EXTERNAL_TRANSFER_COLUMNS, { count: "exact" });
+  const run = (withCategory: boolean) => {
+    let query = tigerPay(supabase)
+      .from("external_transfer")
+      .select(
+        withCategory
+          ? `${TIGER_PAY_EXTERNAL_TRANSFER_COLUMNS},${TIGER_PAY_EXTERNAL_TRANSFER_CATEGORY_COLUMNS}`
+          : TIGER_PAY_EXTERNAL_TRANSFER_COLUMNS,
+        { count: "exact" }
+      );
+    if (withCategory && category) query = query.eq("category", category);
 
-  const term = input.search?.trim();
-  if (term) {
-    const escaped = term.replace(/[,()]/g, " ");
-    const pattern = `%${escaped}%`;
-    const parts = [
-      `pos_bill_number.ilike.${pattern}`,
-      `ai_reference.ilike.${pattern}`,
-      `submitted_by_name.ilike.${pattern}`,
-      `note.ilike.${pattern}`,
-    ];
-    const numeric = term.replace(/[,฿\s]/g, "");
-    if (numeric !== "" && Number.isFinite(Number(numeric))) {
-      parts.push(`bill_amount.eq.${numeric}`, `slip_amount.eq.${numeric}`);
+    const term = input.search?.trim();
+    if (term) {
+      const escaped = term.replace(/[,()]/g, " ");
+      const pattern = `%${escaped}%`;
+      const parts = [
+        `pos_bill_number.ilike.${pattern}`,
+        `ai_reference.ilike.${pattern}`,
+        `submitted_by_name.ilike.${pattern}`,
+        `note.ilike.${pattern}`,
+      ];
+      const numeric = term.replace(/[,฿\s]/g, "");
+      if (numeric !== "" && Number.isFinite(Number(numeric))) {
+        parts.push(`bill_amount.eq.${numeric}`, `slip_amount.eq.${numeric}`);
+      }
+      query = query.or(parts.join(","));
     }
-    query = query.or(parts.join(","));
-  }
-  if (input.fromDay) query = query.gte("created_at", bangkokDayStartIso(input.fromDay));
-  if (input.toDay) {
-    const next = new Date(`${input.toDay}T00:00:00Z`);
-    next.setUTCDate(next.getUTCDate() + 1);
-    query = query.lt(
-      "created_at",
-      bangkokDayStartIso(next.toISOString().slice(0, 10))
-    );
-  }
-  if (input.flaggedOnly) {
-    query = query.eq("status", "recorded").or("amount_match.eq.false,ai_status.neq.ok");
-  } else if (input.includeCancelled === false) {
-    query = query.eq("status", "recorded");
-  }
+    if (input.fromDay) query = query.gte("created_at", bangkokDayStartIso(input.fromDay));
+    if (input.toDay) {
+      const next = new Date(`${input.toDay}T00:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 1);
+      query = query.lt(
+        "created_at",
+        bangkokDayStartIso(next.toISOString().slice(0, 10))
+      );
+    }
+    if (input.flaggedOnly) {
+      query = query.eq("status", "recorded").or("amount_match.eq.false,ai_status.neq.ok");
+    } else if (input.includeCancelled === false) {
+      query = query.eq("status", "recorded");
+    }
 
-  const { data, error, count } = await query
-    .order("created_at", { ascending: false })
-    .range(offset, offset + pageSize - 1);
+    return query
+      .order("created_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+  };
+
+  let { data, error, count } = await run(true);
+  if (isMissingCategoryColumn(error)) {
+    // Before the migration every row is "external".
+    if (category === "tr_qr") return { rows: [], count: 0, page, pageSize };
+    ({ data, error, count } = await run(false));
+  }
   if (error) throw new Error(error.message);
 
   return {
-    rows: ((data ?? []) as unknown) as TigerPayExternalTransfer[],
+    rows: (((data ?? []) as unknown) as TigerPayExternalTransfer[]).map((row) => ({
+      ...row,
+      category: externalTransferCategory(row.category),
+    })),
     count: count ?? null,
     page,
     pageSize,

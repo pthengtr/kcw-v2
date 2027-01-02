@@ -1,13 +1,17 @@
 import {
   asNumber,
   asString,
+  externalTransferCategory,
   isExternalTransferFlagged,
   isRecord,
   paymentCashList,
   paymentChangeList,
   paymentObject,
 } from "@/lib/bank/tiger-pay-format";
-import type { TigerPayTransaction } from "@/lib/bank/tiger-pay-types";
+import type {
+  TigerPayTransaction,
+  TigerPayTrTransferQr,
+} from "@/lib/bank/tiger-pay-types";
 
 export const TIGER_PAY_DENOMS = [1000, 500, 100, 50, 20, 10, 5, 2, 1] as const;
 
@@ -26,12 +30,13 @@ export type TigerPayDailyBill = {
   posBillNumber: string | null;
   submittedByName: string | null;
   at: string | null;
-  /** Set for paymentType "external_transfer" (โอนนอกระบบ). */
+  /** Set for paymentType "external_transfer" (โอนนอกระบบ) and "tr_qr". */
   externalTransfer?: {
     id: string;
     slipPath: string | null;
     flagged: boolean;
     slipAmount: number | null;
+    trQrId?: string | null;
   };
   /** Cash return into Tiger from an expense-cash advance (EXR) — still in cashIn. */
   expenseCashReturn?: {
@@ -190,6 +195,14 @@ export type TigerPayDailyException = {
   remark: string | null;
 };
 
+export type TigerPayDailyTrQrPending = {
+  id: string;
+  posBillNumber: string | null;
+  amount: number;
+  submittedByName: string | null;
+  at: string | null;
+};
+
 export type TigerPayDailyRollup = {
   date: string;
   billed: number;
@@ -235,6 +248,12 @@ export type TigerPayDailyRollup = {
   externalTransferIn: number;
   externalTransferCount: number;
   externalTransferFlaggedCount: number;
+  /** QR โอนบิล TR (K SHOP): paid TR bill QR. Same treatment as โอนนอกระบบ. */
+  trQrIn: number;
+  trQrCount: number;
+  trQrFlaggedCount: number;
+  /** Pending QRs created this day. Listed only, excluded from every total. */
+  trQrPending: TigerPayDailyTrQrPending[];
   voucherCancelledCount: number;
   voucherPendingCount: number;
   /** Chatbot เบิกเงิน / expense cash withdrawn from the Tiger cashbox. */
@@ -250,7 +269,7 @@ export type TigerPayDailyRollup = {
   expenseCashReturnIn: number;
   /**
    * Net adjustment to settledNet for PARTS9 sales compare:
-   * + externalTransferIn − expenseCashReturnIn.
+   * + externalTransferIn + trQrIn − expenseCashReturnIn.
    * Expense withdrawals are already outside settledNet (not sales).
    */
   parts9AdjustmentNet: number;
@@ -258,7 +277,7 @@ export type TigerPayDailyRollup = {
   parts9ComparableNet: number;
   /**
    * parts9ComparableNet − settledNetAfterExpense
-   * (= externalTransferIn − expenseCashReturnIn + expenseCashOutAmount).
+   * (= externalTransferIn + trQrIn − expenseCashReturnIn + expenseCashOutAmount).
    * Explains machine-after-expense vs PARTS9-comparable gap.
    */
   parts9MachineDiff: number;
@@ -668,6 +687,8 @@ export type TigerPayExternalTransferRow = {
   amount_match?: boolean | null;
   ai_status?: string | null;
   slip_path?: string | null;
+  category?: string | null;
+  tr_qr_id?: string | null;
   status: string | null;
   submitted_by_name: string | null;
   created_at: string | null;
@@ -681,6 +702,7 @@ export function rollupTigerPayDay(input: {
   vouchers?: DailyVoucher[];
   cloudQrRows?: TigerPayCloudQrRow[];
   externalTransferRows?: TigerPayExternalTransferRow[];
+  trQrRows?: TigerPayTrTransferQr[];
   withdrawRows?: TigerPayWithdrawRow[];
   expenseCashRequests?: DailyExpenseCashRequest[];
   expenseCashReturns?: DailyExpenseCashReturn[];
@@ -986,6 +1008,9 @@ export function rollupTigerPayDay(input: {
   let externalTransferIn = 0;
   let externalTransferCount = 0;
   let externalTransferFlaggedCount = 0;
+  let trQrIn = 0;
+  let trQrCount = 0;
+  let trQrFlaggedCount = 0;
   for (const transfer of input.externalTransferRows ?? []) {
     if ((transfer.status ?? "recorded").trim().toLowerCase() !== "recorded") {
       continue;
@@ -994,18 +1019,26 @@ export function rollupTigerPayDay(input: {
     if (bizDayOf({ tiger_created_at: at ?? null }) !== input.date) continue;
     const amount = money(transfer.bill_amount);
     const flagged = isExternalTransferFlagged(transfer);
-    externalTransferCount += 1;
-    externalTransferIn = roundMoney(externalTransferIn + amount);
-    if (flagged) externalTransferFlaggedCount += 1;
+    const isTrQr = externalTransferCategory(transfer.category) === "tr_qr";
+    const method = isTrQr ? "tr_qr" : "external_transfer";
+    if (isTrQr) {
+      trQrCount += 1;
+      trQrIn = roundMoney(trQrIn + amount);
+      if (flagged) trQrFlaggedCount += 1;
+    } else {
+      externalTransferCount += 1;
+      externalTransferIn = roundMoney(externalTransferIn + amount);
+      if (flagged) externalTransferFlaggedCount += 1;
+    }
     // Counts toward billed / POS totals, but never cashIn / qrPromptpayIn:
     // the money did not touch the Tiger machine.
     successCount += 1;
     billed += amount;
     posBilled += amount;
-    const mix = methodMap.get("external_transfer") ?? { count: 0, baht: 0 };
+    const mix = methodMap.get(method) ?? { count: 0, baht: 0 };
     mix.count += 1;
     mix.baht += amount;
-    methodMap.set("external_transfer", mix);
+    methodMap.set(method, mix);
     if (at) {
       const hour = Number(bangkokHourFmt.format(new Date(at)));
       if (Number.isFinite(hour) && hourly[hour]) {
@@ -1016,7 +1049,7 @@ export function rollupTigerPayDay(input: {
     bills.push({
       tigerPaymentId: null,
       paymentNo: transfer.id,
-      paymentType: "external_transfer",
+      paymentType: method,
       status: "success",
       amount,
       posAmount: amount,
@@ -1032,9 +1065,25 @@ export function rollupTigerPayDay(input: {
         flagged,
         slipAmount:
           transfer.slip_amount == null ? null : money(transfer.slip_amount),
+        ...(isTrQr ? { trQrId: transfer.tr_qr_id ?? null } : {}),
       },
     });
   }
+
+  const trQrPending: TigerPayDailyTrQrPending[] = (input.trQrRows ?? [])
+    .filter(
+      (row) =>
+        (row.status ?? "").trim().toLowerCase() === "pending" &&
+        bangkokDayOf(row.created_at) === input.date
+    )
+    .map((row) => ({
+      id: row.id,
+      posBillNumber: row.pos_bill_number ?? null,
+      amount: money(row.amount),
+      submittedByName: row.submitted_by_name ?? row.submitted_by ?? null,
+      at: row.created_at ?? null,
+    }))
+    .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 
   const vouchersForDay = (input.vouchers ?? []).filter((row) => {
     return (
@@ -1130,7 +1179,7 @@ export function rollupTigerPayDay(input: {
   const cashNetAfterExpense = roundMoney(cashNet - expenseCashOutAmount);
   const settledNetAfterExpense = roundMoney(settledNet - expenseCashOutAmount);
   const parts9AdjustmentNet = roundMoney(
-    externalTransferIn - expenseCashReturnIn
+    externalTransferIn + trQrIn - expenseCashReturnIn
   );
   const parts9ComparableNet = roundMoney(settledNet + parts9AdjustmentNet);
   const parts9MachineDiff = roundMoney(
@@ -1178,6 +1227,10 @@ export function rollupTigerPayDay(input: {
     externalTransferIn,
     externalTransferCount,
     externalTransferFlaggedCount,
+    trQrIn,
+    trQrCount,
+    trQrFlaggedCount,
+    trQrPending,
     voucherCancelledCount: voucherCancelled.length,
     voucherPendingCount: voucherPending.length,
     expenseCash: expenseCash.sort((a, b) =>

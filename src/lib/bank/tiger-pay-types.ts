@@ -152,6 +152,13 @@ export const KNOWN_STATUSES = [
 
 export const KNOWN_PAYMENT_TYPES = ["cash", "promptpay", "qr"] as const;
 
+export const TIGER_PAY_EXTERNAL_TRANSFER_CATEGORIES = ["external", "tr_qr"] as const;
+export type TigerPayExternalTransferCategory =
+  (typeof TIGER_PAY_EXTERNAL_TRANSFER_CATEGORIES)[number];
+export type TigerPayExternalTransferCategoryFilter =
+  | "all"
+  | TigerPayExternalTransferCategory;
+
 /** Companion โอนนอกระบบ: bill paid by bank transfer outside Tiger box / cloud QR. */
 export type TigerPayExternalTransfer = {
   id: string;
@@ -175,6 +182,22 @@ export type TigerPayExternalTransfer = {
   cancelled_at: string | null;
   cancelled_by_name: string | null;
   cancel_reason: string | null;
+  /** Missing before the tr_qr migration; treat as "external". */
+  category?: TigerPayExternalTransferCategory | null;
+  tr_qr_id?: string | null;
+};
+
+/** tiger_pay.tr_transfer_qr: K SHOP QR issued for a TR bill. */
+export type TigerPayTrTransferQr = {
+  id: string;
+  pos_bill_id: string | null;
+  pos_bill_number: string | null;
+  amount: string | number | null;
+  status: "pending" | "paid" | "cancelled";
+  external_transfer_id?: string | null;
+  submitted_by?: string | null;
+  submitted_by_name: string | null;
+  created_at: string | null;
 };
 
 export const TIGER_PAY_EXTERNAL_TRANSFER_COLUMNS = [
@@ -201,6 +224,11 @@ export const TIGER_PAY_EXTERNAL_TRANSFER_COLUMNS = [
   "cancel_reason",
 ].join(",");
 
+export const TIGER_PAY_EXTERNAL_TRANSFER_CATEGORY_COLUMNS = "category,tr_qr_id";
+
+export const TIGER_PAY_TR_TRANSFER_QR_COLUMNS =
+  "id,pos_bill_id,pos_bill_number,amount,status,external_transfer_id,submitted_by,submitted_by_name,created_at";
+
 export type TigerPayExternalTransferQuery = {
   page?: number;
   pageSize?: number;
@@ -209,5 +237,6 @@ export type TigerPayExternalTransferQuery = {
   fromDay?: string;
   toDay?: string;
   flaggedOnly?: boolean;
+  category?: TigerPayExternalTransferCategoryFilter;
   includeCancelled?: boolean;
 };

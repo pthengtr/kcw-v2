@@ -27,6 +27,11 @@ import {
   tigerPayReportChartRows,
   TIGER_PAY_REPORT_NOTES,
 } from "@/lib/bank/tiger-pay-report";
+import {
+  formatBangkokDateTime,
+  tigerPaySlipUrl,
+  TR_QR_LABEL,
+} from "@/lib/bank/tiger-pay-format";
 import { formatCount } from "@/lib/bi/sales-format";
 import type { TigerPayDailyRollup } from "@/lib/bank/tiger-pay-daily";
 import { Button } from "@/components/ui/button";
@@ -210,6 +215,9 @@ export default function TigerPayDailyReport({
   onViewDetails?: () => void;
 }) {
   const chartRows = tigerPayReportChartRows(today);
+  const trQrBills = today.bills.filter((bill) => bill.paymentType === "tr_qr");
+  const trQrPending = today.trQrPending ?? [];
+  const trQrFlagged = today.trQrFlaggedCount ?? 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -272,6 +280,18 @@ export default function TigerPayDailyReport({
             }
           />
           <FormulaCard
+            tone="transfer"
+            icon={<QrCode className="h-5 w-5" />}
+            title={TR_QR_LABEL}
+            amount={today.trQrIn ?? 0}
+            count={today.trQrCount ?? 0}
+            hint={
+              trQrFlagged > 0
+                ? `แนบหลักฐานแล้ว — รอตรวจ ${formatCount(trQrFlagged)} รายการ (ไม่รวมในยอดสุทธิของเครื่อง)`
+                : "แนบหลักฐานแล้ว — ไม่รวมในยอดสุทธิของเครื่อง"
+            }
+          />
+          <FormulaCard
             tone="out"
             icon={<Wallet className="h-5 w-5" />}
             title="ถอนเงินจากเครื่อง"
@@ -289,6 +309,99 @@ export default function TigerPayDailyReport({
           />
         </div>
       </section>
+
+      {trQrBills.length > 0 || trQrPending.length > 0 ? (
+        <section className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
+          <h3 className="text-sm font-semibold text-slate-800">{TR_QR_LABEL}</h3>
+          <p className="mt-0.5 text-xs text-slate-500">
+            ชำระแล้ว {formatReportBaht(today.trQrIn ?? 0)} ({formatCount(today.trQrCount ?? 0)} บิล)
+            — นับในยอดเทียบ PARTS9 ไม่รวมในยอดสุทธิของเครื่อง
+          </p>
+          {trQrBills.length > 0 ? (
+            <table className="mt-2 w-full text-sm">
+              <thead>
+                <tr className="text-left text-slate-500">
+                  <th className="py-1.5 pr-3 font-medium">เวลา</th>
+                  <th className="py-1.5 pr-3 font-medium">บิล POS</th>
+                  <th className="py-1.5 pr-3 text-right font-medium">ยอด</th>
+                  <th className="py-1.5 pr-3 font-medium">ผู้บันทึก</th>
+                  <th className="py-1.5 font-medium">หลักฐาน</th>
+                </tr>
+              </thead>
+              <tbody>
+                {trQrBills.map((bill, index) => {
+                  const evidence = tigerPaySlipUrl(bill.externalTransfer?.slipPath);
+                  return (
+                    <tr
+                      key={`${bill.paymentNo ?? ""}-${index}`}
+                      className="border-t border-slate-100"
+                    >
+                      <td className="whitespace-nowrap py-1.5 pr-3">
+                        {formatBangkokDateTime(bill.at)}
+                      </td>
+                      <td className="py-1.5 pr-3">{bill.posBillNumber ?? "—"}</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">
+                        {formatReportBaht(bill.amount)}
+                        {bill.externalTransfer?.flagged ? (
+                          <span className="ml-1 rounded border border-amber-200 bg-amber-50 px-1 text-xs text-amber-900">
+                            รอตรวจ
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="py-1.5 pr-3">{bill.submittedByName ?? "—"}</td>
+                      <td className="py-1.5">
+                        {evidence ? (
+                          <a
+                            href={evidence}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-600 hover:underline"
+                          >
+                            ดูหลักฐาน
+                          </a>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : null}
+          {trQrPending.length > 0 ? (
+            <div className="mt-4">
+              <h4 className="text-sm font-medium text-amber-800">
+                รอชำระ ({formatCount(trQrPending.length)} บิล) — ไม่นับในยอดรวม
+              </h4>
+              <table className="mt-1 w-full text-sm text-slate-600">
+                <thead>
+                  <tr className="text-left text-slate-500">
+                    <th className="py-1.5 pr-3 font-medium">สร้างเมื่อ</th>
+                    <th className="py-1.5 pr-3 font-medium">บิล POS</th>
+                    <th className="py-1.5 pr-3 text-right font-medium">ยอด</th>
+                    <th className="py-1.5 font-medium">ผู้สร้าง</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {trQrPending.map((row) => (
+                    <tr key={row.id} className="border-t border-slate-100">
+                      <td className="whitespace-nowrap py-1.5 pr-3">
+                        {formatBangkokDateTime(row.at)}
+                      </td>
+                      <td className="py-1.5 pr-3">{row.posBillNumber ?? "—"}</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">
+                        {formatReportBaht(row.amount)}
+                      </td>
+                      <td className="py-1.5">{row.submittedByName ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(20rem,0.9fr)]">
         <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
@@ -374,6 +487,12 @@ export default function TigerPayDailyReport({
               iconClass="bg-sky-50 text-blue-600"
               label="QR / PromptPay"
               count={today.qrSuccessCount}
+            />
+            <CountRow
+              icon={<QrCode className="h-4 w-4" />}
+              iconClass="bg-teal-50 text-teal-600"
+              label={TR_QR_LABEL}
+              count={today.trQrCount ?? 0}
             />
             <CountRow
               icon={<Wallet className="h-4 w-4" />}

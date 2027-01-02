@@ -17,6 +17,7 @@ const QuerySchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  category: z.enum(["all", "external", "tr_qr"]).default("all"),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 });
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid query" }, { status: 400 });
   }
-  const { search, from, to, flagged, limit, offset } = parsed.data;
+  const { search, from, to, flagged, category, limit, offset } = parsed.data;
 
   try {
     const supabase = createAdminClient();
@@ -46,6 +47,7 @@ export async function GET(req: Request) {
       fromDay: from,
       toDay: to,
       flaggedOnly: flagged,
+      category,
     });
     return NextResponse.json({
       rows: result.rows.map((row) => ({

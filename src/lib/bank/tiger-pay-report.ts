@@ -1,4 +1,5 @@
 import { formatBaht } from "@/lib/bi/sales-format";
+import { TR_QR_LABEL } from "@/lib/bank/tiger-pay-format";
 import type { TigerPayDailyRollup } from "@/lib/bank/tiger-pay-daily";
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -16,6 +17,11 @@ export const TIGER_PAY_REPORT_NOTES = [
     term: "โอนนอกระบบ",
     meaning:
       "บิลที่ลูกค้าโอนเข้าบัญชีโดยตรง (ไม่ผ่านเครื่อง/QR ออนไลน์) แนบสลิปที่ Companion — นับในยอดบิล แต่ไม่รวมในเงินสดและยอดสุทธิของเครื่อง",
+  },
+  {
+    term: TR_QR_LABEL,
+    meaning:
+      "บิล TR ที่ลูกค้าโอนผ่าน QR K SHOP และพนักงานแนบหลักฐานที่ Companion แล้ว — นับในยอดบิลและยอดเทียบ PARTS9 แต่ไม่รวมในเงินสด, QR / PromptPay และยอดสุทธิของเครื่อง (QR ที่รอชำระไม่นับในยอดใด)",
   },
   {
     term: "เงินถอนออก",
@@ -54,7 +60,7 @@ export const TIGER_PAY_REPORT_NOTES = [
   {
     term: "ยอดเทียบ PARTS9",
     meaning:
-      "ยอดรับชำระสุทธิ + โอนนอกระบบ − คืนเงินเข้าตู้ (เบิกเงินแชทบอทไม่รวมอยู่แล้ว)",
+      `ยอดรับชำระสุทธิ + โอนนอกระบบ + ${TR_QR_LABEL} − คืนเงินเข้าตู้ (เบิกเงินแชทบอทไม่รวมอยู่แล้ว)`,
   },
 ] as const;
 

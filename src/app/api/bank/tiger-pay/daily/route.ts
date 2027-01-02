@@ -17,6 +17,7 @@ import {
   getTigerPayAttemptsForWindow,
   getTigerPayCloudQrForWindow,
   getTigerPayExternalTransfersForWindow,
+  getTigerPayPendingTrQrForWindow,
   getTigerPayTransactionsForWindow,
   getTigerPayVouchersForWindow,
   getTigerPayWithdrawalsForWindow,
@@ -63,6 +64,7 @@ export async function GET(req: Request) {
       vouchers,
       cloudQrRows,
       externalTransferRows,
+      trQrRows,
       withdrawRows,
       expenseCashReturns,
       hopper,
@@ -96,6 +98,13 @@ export async function GET(req: Request) {
           toIso: to,
         }).catch((error) => {
           console.error("tiger-pay daily external transfers", error);
+          return [];
+        }),
+        getTigerPayPendingTrQrForWindow(supabase, {
+          fromIso: from,
+          toIso: to,
+        }).catch((error) => {
+          console.error("tiger-pay daily pending tr qr", error);
           return [];
         }),
         getTigerPayWithdrawalsForWindow(supabase, {
@@ -143,6 +152,7 @@ export async function GET(req: Request) {
       vouchers,
       cloudQrRows,
       externalTransferRows,
+      trQrRows,
       withdrawRows,
       expenseCashRequests,
       expenseCashReturns,
@@ -155,6 +165,7 @@ export async function GET(req: Request) {
       vouchers,
       cloudQrRows,
       externalTransferRows,
+      trQrRows,
       withdrawRows,
       expenseCashRequests,
       expenseCashReturns,

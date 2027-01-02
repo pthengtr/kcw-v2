@@ -178,6 +178,7 @@ describe("Tiger Pay report page layout", () => {
       "เงินสดรับเข้า",
       "QR / PromptPay",
       "โอนนอกระบบ",
+      "QR โอนบิล TR (K SHOP)",
       "เงินถอนออก",
       "ถอนเงินจากเครื่อง",
       "จ่ายคืนลูกค้า (CN)",
