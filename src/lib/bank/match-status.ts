@@ -133,6 +133,8 @@ export const BANK_MATCHED_REF_TYPES = [
   "employee_advance",
   "withholding_tax",
   "bank_fee",
+  "loan_given",
+  "loan_repayment",
   "possible_duplicate",
 ] as const;
 
@@ -200,6 +202,10 @@ export function matchedRefTypeLabelTh(value: string): string {
       return "หัก ณ ที่จ่าย";
     case "bank_fee":
       return "ค่าธรรมเนียมธนาคาร";
+    case "loan_given":
+      return "เงินให้กู้ยืม";
+    case "loan_repayment":
+      return "รับคืนเงินให้กู้ยืม";
     case "possible_duplicate":
       return "อาจเป็นแถวซ้ำ";
     default:
@@ -248,6 +254,11 @@ export const BANK_MATCHED_REF_TYPE_OPTIONS: ReadonlyArray<{
     group: "in",
   },
   {
+    value: "loan_repayment",
+    label: matchedRefTypeLabelTh("loan_repayment"),
+    group: "in",
+  },
+  {
     value: "internal_transfer",
     label: matchedRefTypeLabelTh("internal_transfer"),
     group: "other",
@@ -287,6 +298,11 @@ export const BANK_MATCHED_REF_TYPE_OPTIONS: ReadonlyArray<{
   {
     value: "bank_fee",
     label: matchedRefTypeLabelTh("bank_fee"),
+    group: "out",
+  },
+  {
+    value: "loan_given",
+    label: matchedRefTypeLabelTh("loan_given"),
     group: "out",
   },
   {

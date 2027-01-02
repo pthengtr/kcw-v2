@@ -94,6 +94,8 @@ const REMARK_BY_REF_TYPE: Record<string, string> = {
   withholding_tax: "หัก ณ ที่จ่าย",
   expense_payroll: "เงินเดือน",
   employee_advance: "เบิกล่วงหน้า",
+  loan_given: "เงินให้กู้ยืม",
+  loan_repayment: "รับคืนเงินให้กู้ยืม",
   vendor_rebate: "ส่วนลดผู้ขาย",
   bank_fee: "ค่าธรรมเนียมธนาคาร",
   sales_adjustment: "ปรับปรุงยอดขาย",
@@ -463,7 +465,72 @@ export function isDocumentBillToken(token: string): boolean {
   return true;
 }
 
+/** Loan principal types. Operator-only; never linked to trade bills or PVs. */
+export function loanRefType(
+  value: string | null | undefined,
+): "loan_given" | "loan_repayment" | null {
+  const t = (value ?? "").trim().toLowerCase();
+  return t === "loan_given" || t === "loan_repayment" ? t : null;
+}
+
+export type LoanRepaymentSplit = { principal: number; interest: number };
+
+const LOAN_SPLIT_RE =
+  /^\[แยกยอดรับคืน\] เงินต้น (\d+(?:\.\d{1,2})?) บาท \/ ดอกเบี้ยรับ (\d+(?:\.\d{1,2})?) บาท$/u;
+
+const toSatang = (value: number) => Math.round(value * 100);
+
+/** Stored as the first line of match_notes (no extra DB column). */
+export function formatLoanSplitLine(split: LoanRepaymentSplit): string {
+  return `[แยกยอดรับคืน] เงินต้น ${split.principal.toFixed(2)} บาท / ดอกเบี้ยรับ ${split.interest.toFixed(2)} บาท`;
+}
+
+export function stripLoanSplitLine(notes: string | null | undefined): string {
+  return (notes ?? "")
+    .split("\n")
+    .filter((line) => !LOAN_SPLIT_RE.test(line.trim()))
+    .join("\n")
+    .trim();
+}
+
+export function isValidLoanSplit(
+  split: LoanRepaymentSplit,
+  amount: number | string | null | undefined,
+): boolean {
+  const total = Number(amount);
+  if (![split.principal, split.interest, total].every(Number.isFinite)) return false;
+  const p = toSatang(split.principal);
+  const i = toSatang(split.interest);
+  return p > 0 && i >= 0 && p + i === toSatang(total);
+}
+
+/** Explicit operator split; null when missing or inconsistent with the amount. */
+export function parseLoanSplit(
+  notes: string | null | undefined,
+  amount: number | string | null | undefined,
+): LoanRepaymentSplit | null {
+  const hits = (notes ?? "")
+    .split("\n")
+    .map((line) => LOAN_SPLIT_RE.exec(line.trim()))
+    .filter((m): m is RegExpExecArray => m !== null);
+  if (hits.length !== 1) return null;
+  const split = { principal: Number(hits[0][1]), interest: Number(hits[0][2]) };
+  return isValidLoanSplit(split, amount) ? split : null;
+}
+
+function loanSplitRemark(row: StatementLineRow): string {
+  if (loanRefType(row.matched_ref_type) !== "loan_repayment") return "";
+  const split = parseLoanSplit(row.match_notes, row.amount ?? row.credit);
+  if (!split || split.interest <= 0) return "";
+  const fmt = (n: number) =>
+    n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `เงินต้น ${fmt(split.principal)} + ดอกเบี้ยรับ ${fmt(split.interest)}`;
+}
+
 export function formatBillNumbers(row: StatementLineRow): string {
+  if (loanRefType(row.matched_ref_type)) {
+    return (row.matched_ref_id ?? "").trim();
+  }
   const fromLookup = (row.matched_bill_nos ?? "").trim();
   if (fromLookup) {
     return splitRefIds(fromLookup)
@@ -876,6 +943,20 @@ export function formatReportRemark(row: StatementLineRow): string {
 }
 
 export function resolveDescriptionColumn(row: StatementLineRow): string {
+  const loan = loanRefType(row.matched_ref_type);
+  if (loan) {
+    const label = REMARK_BY_REF_TYPE[loan];
+    const reason = (row.match_reason ?? "").trim();
+    const detail = reason || (isThaiQrPayment(row) ? "" : cleanedBankDescription(row));
+    const head = !detail
+      ? label
+      : detail.startsWith(label)
+        ? detail
+        : `${label} — ${detail}`;
+    const split = loanSplitRemark(row);
+    return split ? `${head} (${split})` : head;
+  }
+
   const thaiQr = formatThaiQrPaymentDescription(row);
   if (thaiQr) return thaiQr;
 
@@ -948,7 +1029,10 @@ export function enrichStatementRows(rows: StatementLineRow[]): EnrichedRow[] {
       ถอนเงิน: debit,
       ฝากเงิน: credit,
       ยอดคงเหลือ: moneyOrBlank(row.balance_after),
-      หมายเหตุ: (row.report_remark ?? "").trim(),
+      หมายเหตุ: [loanSplitRemark(row), (row.report_remark ?? "").trim()]
+        .filter(Boolean)
+        .join(" · "),
+
     };
   });
 }
